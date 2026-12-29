@@ -112,6 +112,14 @@ public sealed partial class SessionMonitor(ILogger<SessionMonitor> log, ConfigSt
         return (Shown(p.Sessions), p.ExtraDirs.GetValueOrDefault(sessionId));
     }
 
+    /// <summary>The sessions (as <see cref="Snapshot"/>) and the extra Claude Code folder each was read from (a session not
+    /// in the map runs from ~/.claude), both from one published read. The folders never leave this computer.</summary>
+    public (IReadOnlyList<AgentSession> Sessions, IReadOnlyDictionary<string, string> ExtraDirs) ByAccount()
+    {
+        var p = _pub;
+        return (Shown(p.Sessions), p.ExtraDirs);
+    }
+
     private IReadOnlyList<AgentSession> Shown(IReadOnlyList<AgentSession> all)
     {
         if (all.Any(s => s.Tool == "workbuddy") && config?.Get().WorkBuddy.Sessions != true)

@@ -1,0 +1,8 @@
+{
+  "name": "alfred-panel-tests",
+  "private": true,
+  "description": "Browser tests of the Alfred panel against a mock computer (made-up data).",
+  "type": "module",
+  "scripts": { "test": "playwright test", "serve": "node mock-server.mjs" },
+  "devDependencies": { "@playwright/test": "1.64.0" }
+}

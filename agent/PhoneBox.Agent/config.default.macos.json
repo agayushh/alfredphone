@@ -1,5 +1,5 @@
 {
-  // PhoneBox settings. Easiest to edit at http://127.0.0.1:8765.
+  // PhoneBox settings. Easiest to edit at http://127.0.0.1:8775/advanced.
   // Manual edits are picked up on the next request; no restart needed.
 
   // Only use the phone with this serial number (null = every connected Android device)
@@ -21,7 +21,7 @@
   // USB: keep a small script on a phone that stays plugged in, so it finds the computer again when that is switched on
   "usb": { "reconnect": false },
   // Port of the settings page and the local API on 127.0.0.1 (used after a restart; phones are not affected)
-  "port": 8765,
+  "port": 8775,
 
   // Weather location (Open-Meteo, no API key required) and the temperature unit: "celsius" or "fahrenheit"
   "weather": { "city": "Tallinn", "lat": 59.437, "lon": 24.745, "unit": "celsius", "model": "" },

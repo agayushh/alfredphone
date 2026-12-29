@@ -26,7 +26,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "net.oxog.phonebox.deskpanel"
+        // Alfred installs beside PhoneBox. The Kotlin namespace is unchanged, so components are
+        // com.agayushh.alfred/net.oxog.phonebox.deskpanel.*
+        applicationId = "com.agayushh.alfred"
         minSdk = 21 // Android 5.0; see CONTRIBUTING.md before changing it
         targetSdk = 36
         versionCode = 93
@@ -54,8 +56,7 @@ android {
     }
 
     // The same app twice, with the same package name and signing key, so one installs over the other and the pairing stays.
-    // "github" is the APK of the releases and the default. "play" is for Google Play, which doesn't allow an app to update
-    // itself: it has no AppUpdate and no REQUEST_INSTALL_PACKAGES, and it does without READ_CONTACTS (all three live in src/github).
+    // "github" is the default. "play" does without READ_CONTACTS (which lives in src/github). Neither updates itself.
     flavorDimensions += "store"
     productFlavors {
         create("github") {

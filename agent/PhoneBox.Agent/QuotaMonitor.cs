@@ -320,6 +320,12 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     /// marked as the panel's own (<paramref name="panel"/>) does not open the Claude check: the panel asks as long as
     /// any quota widget is on screen, and what it shows is already what the Claude check follows (ClaudeRead).
     /// </summary>
+    private long _alfredAskedAt = -1;
+
+    /// <summary>The Alfred panel shows the Claude accounts: their quota is read for <see cref="AskedKeepsMs"/> after it
+    /// last asked, whatever widgets the pages hold.</summary>
+    public void AskedByAlfred() => Interlocked.Exchange(ref _alfredAskedAt, TicksNow);
+
     public void Asked(bool panel = false)
     {
         var wasQuotas = QuotasRead();
@@ -858,7 +864,9 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     {
         if (config is null) return true;
         var asked = Interlocked.Read(ref _quotasAskedByOthersAt);
-        return (asked >= 0 && TicksNow - asked < AskedKeepsMs) || config.Get().ReadsClaudeQuota();
+        var alfred = Interlocked.Read(ref _alfredAskedAt);
+        return (asked >= 0 && TicksNow - asked < AskedKeepsMs) || (alfred >= 0 && TicksNow - alfred < AskedKeepsMs)
+            || config.Get().ReadsClaudeQuota();
     }
 
     /// <summary>
