@@ -26,7 +26,7 @@ public sealed class Tray : IHostedService
         ILogger<Tray>? log = null)
     {
         _log = log;
-        SettingsUrl = endpoint.SettingsUrl;
+        SettingsUrl = endpoint.AdvancedUrl;
         _life = life;
         _adb = adb;
         _config = config;

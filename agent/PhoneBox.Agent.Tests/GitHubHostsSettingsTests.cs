@@ -58,27 +58,4 @@ public class GitHubHostsSettingsTests
         Assert.Contains("githubHostsDirty", html);
         Assert.Contains("s.github.notSignedIn", html);
     }
-
-    [Fact]
-    public void EveryLocaleIncludesTheGitHubSettingsStringsAndMinimumVersion()
-    {
-        var js = Resource("www/locale-zz-copilot.js");
-        var start = js.IndexOf("{\n", js.IndexOf("pbNightMerge", StringComparison.Ordinal), StringComparison.Ordinal);
-        var end = js.LastIndexOf("}));", StringComparison.Ordinal);
-        Assert.True(start >= 0 && end > start);
-        using var doc = JsonDocument.Parse(js[start..(end + 1)]);
-        var keys = new[] { "title", "lead", "hosts", "account", "oldGh", "discoveryError", "notSignedIn", "findHosts" };
-        foreach (var language in doc.RootElement.EnumerateObject())
-        {
-            var strings = language.Value.GetProperty("strings");
-            if (language.Name != "en")
-                Assert.False(string.IsNullOrWhiteSpace(language.Value.GetProperty("panel").GetProperty("GitHub request failed.").GetString()));
-            foreach (var key in keys)
-            {
-                Assert.True(strings.TryGetProperty($"s.github.{key}", out var value) && !string.IsNullOrWhiteSpace(value.GetString()),
-                    $"Missing GitHub Settings string: {language.Name}:s.github.{key}");
-            }
-            Assert.Contains("2.81.0", strings.GetProperty("s.github.oldGh").GetString());
-        }
-    }
 }

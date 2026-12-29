@@ -87,9 +87,9 @@ public sealed class HookPortsTests : IDisposable
     }
 
     [Fact]
-    public void AnAgentFromBeforeThePortSettingCountsAs8765()
+    public void WithNoEarlierPortRecordedOnlyTheDefaultPortCounts()
     {
-        var file = HookFile(8765);
+        var file = HookFile(8775); // never PhoneBox's 8765
         Move(18765, Kind(() => [file]));
         Assert.Equal(new[] { 18765 }, _installs);
     }

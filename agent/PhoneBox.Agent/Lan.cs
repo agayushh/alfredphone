@@ -194,7 +194,11 @@ public static class Lan
 
     /// <summary>Endpoints the phone may use over Wi-Fi. Settings, tests and pairing stay local-only.</summary>
     public static bool AllowedOverLan(PathString path) =>
-        path == "/api/controls/spotify/state" || path.StartsWithSegments("/api/controls/spotify/action")
+        // Alfred's panel: the to-do list, its look preferences, the two Claude accounts and the assistant. These four exact
+        // paths are the paired phone's only new ones; none is a webhook or a paired browser's (BrowserPanel), and trusting a
+        // USB phone stays on the local port (UsbTrustApi).
+        path == "/api/alfred" || path == "/api/alfred/todo" || path == "/api/alfred/prefs" || path == "/api/alfred/ask"
+        || path == "/api/controls/spotify/state" || path.StartsWithSegments("/api/controls/spotify/action")
         // Spotify library reads and optional web search; Program.cs checks that the search option is enabled.
         || path == "/api/controls/spotify/library"
         || path == "/api/controls/spotify/open/search"

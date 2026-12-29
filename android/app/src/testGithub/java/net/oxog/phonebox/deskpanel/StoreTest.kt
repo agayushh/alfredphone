@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The APK of the GitHub releases keeps its own update (#1274) and can look up a caller's name. */
+/** Alfred's own build: its own application id, no way to install apps (never upstream's), and it can look up a caller's name. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class StoreTest {
@@ -28,11 +28,11 @@ class StoreTest {
     } catch (_: PackageManager.NameNotFoundException) { false }
 
     @Test
-    fun canUpdateItself() {
+    fun cannotUpdateItself() {
         assertFalse(BuildConfig.FROM_PLAY)
-        assertEquals("net.oxog.phonebox.deskpanel", context.packageName)
-        assertTrue(Manifest.permission.REQUEST_INSTALL_PACKAGES in permissions())
-        assertTrue(hasUpdateReceiver())
+        assertEquals("com.agayushh.alfred", context.packageName)
+        assertFalse(Manifest.permission.REQUEST_INSTALL_PACKAGES in permissions())
+        assertFalse(hasUpdateReceiver())
     }
 
     @Test

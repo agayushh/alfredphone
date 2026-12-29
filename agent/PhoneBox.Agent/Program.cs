@@ -47,7 +47,7 @@ if (!firstInstance)
     // the installed agent listens on the port it started on: a port saved since then waits for its restart (#682)
     var running = endpoint.FromArgument ? endpoint
         : endpoint with { Port = HookPorts.ReadPort(Path.Combine(configDir, HookPorts.RunningPortFile)) ?? endpoint.Port };
-    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(running.SettingsUrl) { UseShellExecute = true }); } catch { }
+    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(running.AdvancedUrl) { UseShellExecute = true }); } catch { }
     return;
 }
 
@@ -480,6 +480,20 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
 // URL; the reply is not streamed here — it shows in the conversation view (OpenCodeConversation) on its next refresh.
 // The POST answers one JSON: {ok:true} or {error:"code"} the panel translates. The body lives in OpenCodeChat so the
 // tests can drive it with a fake source and transport.
+// Alfred: the panel's to-do list, look, accounts view and assistant (see Alfred.cs)
+{
+    var services = app.Services;
+    var alfredLog = services.GetRequiredService<ILoggerFactory>().CreateLogger("PhoneBox.Agent.Alfred");
+    var alfred = new AlfredStore(configDir, alfredLog);
+    var sessionMonitor = services.GetRequiredService<SessionMonitor>();
+    var quotaMonitor = services.GetRequiredService<QuotaMonitor>();
+    var gitHubMonitor = services.GetRequiredService<GitHubMonitor>();
+    var usbTrust = services.GetRequiredService<UsbTrust>();
+    AlfredApi.Map(app, Port, alfred, new AlfredAssistant(alfred, alfredLog), configStore.Get, quotaMonitor.Snapshot,
+        sessionMonitor.ByAccount, gitHubMonitor.Snapshot, () => usbTrust.Pending,
+        () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
+        services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+}
 app.MapPost("/api/opencode/chat", async (HttpContext ctx, ConfigStore cfg, SessionMonitor sessions, CancellationToken ct) =>
     await OpenCodeChat.ChatRoute(ctx, cfg, sessions.OpenCodeSource, ct));
 
@@ -552,7 +566,7 @@ app.MapPost("/api/pair/start", (ConfigStore cfg, PairingCodes codes) =>
     var hosts = Lan.Addresses(lan.ExtraHosts);
     var fingerprint = Lan.Fingerprint(lanCert);
     var link = PairingCodes.Link(Environment.MachineName, fingerprint, lanCfg.Port, hosts, code);
-    var apk = $"https://github.com/ersinkoc/phonebox/releases/download/v{AppPaths.Version}/PhoneBox-{AppPaths.Version}.apk";
+    // this fork publishes no releases: the app is built and installed by hand (see README), never upstream's
     return Results.Json(new
     {
         enabled = true,
@@ -565,8 +579,8 @@ app.MapPost("/api/pair/start", (ConfigStore cfg, PairingCodes codes) =>
         check = PairingCodes.Check(fingerprint),
         link,
         qr = PairingCodes.Svg(link),
-        app = apk,
-        appQr = PairingCodes.Svg(apk),
+        app = (string?)null,
+        appQr = (string?)null,
     });
 });
 app.MapPost("/api/pair/cancel", (long attempt, PairingCodes codes) => { codes.Cancel(attempt); return Results.Ok(); });
@@ -665,8 +679,10 @@ app.MapPost("/api/restart", (IHostApplicationLifetime life) =>
     return Results.Ok();
 });
 
-// ---------------------------------------------------------------- settings UI (browser)
-app.MapGet("/", () =>
+// ---------------------------------------------------------------- the panel and the settings UI (browser)
+// "/" is the Alfred panel; the full settings page (shortcuts, accounts of the integrations…) is at /advanced
+app.MapGet("/", (HttpRequest req) => Results.Redirect("/panel/" + req.QueryString));
+app.MapGet("/advanced", () =>
 {
     using var s = AppPaths.Resource("settings.html")!;
     using var r = new StreamReader(s);

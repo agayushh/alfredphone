@@ -8,8 +8,8 @@ public sealed class EndpointTests
     {
         var standard = AgentEndpoint.FromArgs([]);
         var isolated = AgentEndpoint.FromArgs(["--config", "test.json", "--port", "18765"]);
-        Assert.Equal(8765, standard.Port);
-        Assert.Equal(@"Local\PhoneBox.Agent", standard.MutexName);
+        Assert.Equal(8775, standard.Port);
+        Assert.Equal(@"Local\Alfred.Agent", standard.MutexName);
         Assert.Equal("http://127.0.0.1:18765/", isolated.SettingsUrl);
         Assert.NotEqual(standard.MutexName, isolated.MutexName);
     }
@@ -43,7 +43,7 @@ public sealed class EndpointTests
     {
         // the installed agent may run on another port: --port 8765 must not stop at its lock and open a page that is not there
         var development = AgentEndpoint.FromArgs(["--port", "8765"]);
-        Assert.Equal(@"Local\PhoneBox.Agent.8765", development.MutexName);
+        Assert.Equal(@"Local\Alfred.Agent.8765", development.MutexName);
         Assert.NotEqual(AgentEndpoint.FromArgs([], () => 18765).MutexName, development.MutexName);
     }
 
@@ -105,7 +105,7 @@ public sealed class EndpointTests
         Assert.False(saved.FromArgument);
         Assert.Equal("http://127.0.0.1:18765/", saved.SettingsUrl);
         // the lock is the installed agent's whatever its port: a second launch after a port change must find it
-        Assert.Equal(@"Local\PhoneBox.Agent", saved.MutexName);
+        Assert.Equal(@"Local\Alfred.Agent", saved.MutexName);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class EndpointTests
         var development = AgentEndpoint.FromArgs(["--port", "18766"], () => throw new InvalidOperationException("read"));
         Assert.Equal(18766, development.Port);
         Assert.True(development.FromArgument);
-        Assert.Equal(@"Local\PhoneBox.Agent.18766", development.MutexName);
+        Assert.Equal(@"Local\Alfred.Agent.18766", development.MutexName);
         // beside an installed agent that saved 18766, the development agent still has a lock of its own
         Assert.NotEqual(AgentEndpoint.FromArgs([], () => 18766).MutexName, development.MutexName);
     }
@@ -123,15 +123,15 @@ public sealed class EndpointTests
     [InlineData("""{ "port": 18765 }""", 18765)]
     [InlineData("""{ "Port": 18765 }""", 18765)]
     [InlineData("""{ "port": 18765, "port": 18766 }""", 18766)]
-    [InlineData("""{ "port": 18765, "port": "x" }""", 8765)]
-    [InlineData("""{ "deviceSerial": null }""", 8765)]
-    [InlineData("""{ "port": 1023 }""", 8765)]
-    [InlineData("""{ "port": 65536 }""", 8765)]
-    [InlineData("""{ "port": "18765" }""", 8765)]
-    [InlineData("""{ "port": 18765.5 }""", 8765)]
-    [InlineData("""{ "port": null }""", 8765)]
-    [InlineData("[18765]", 8765)]
-    [InlineData("not json", 8765)]
+    [InlineData("""{ "port": 18765, "port": "x" }""", 8775)]
+    [InlineData("""{ "deviceSerial": null }""", 8775)]
+    [InlineData("""{ "port": 1023 }""", 8775)]
+    [InlineData("""{ "port": 65536 }""", 8775)]
+    [InlineData("""{ "port": "18765" }""", 8775)]
+    [InlineData("""{ "port": 18765.5 }""", 8775)]
+    [InlineData("""{ "port": null }""", 8775)]
+    [InlineData("[18765]", 8775)]
+    [InlineData("not json", 8775)]
     [InlineData("""
         {
           // comments and a trailing comma, as in config.default.json
@@ -148,19 +148,19 @@ public sealed class EndpointTests
 
     [Fact]
     public void SavedPortWithoutASettingsFileIsTheDefault() =>
-        Assert.Equal(8765, AgentEndpoint.SavedPort(Path.Combine(Path.GetTempPath(), $"phonebox-missing-{Guid.NewGuid():N}", "config.json")));
+        Assert.Equal(8775, AgentEndpoint.SavedPort(Path.Combine(Path.GetTempPath(), $"phonebox-missing-{Guid.NewGuid():N}", "config.json")));
 
     [Theory]
     [InlineData("""{ "port": 18765 }""", 18765)]
-    [InlineData("""{ "port": 80 }""", 8765)]
-    [InlineData("""{ "port": 70000 }""", 8765)]
-    [InlineData("""{ "port": 6000 }""", 8765)]
-    [InlineData("""{ "port": "x" }""", 8765)]
-    [InlineData("""{ "port": "18765" }""", 8765)]
-    [InlineData("""{ "port": null }""", 8765)]
-    [InlineData("""{ "port": 18765.5 }""", 8765)]
-    [InlineData("""{ "port": [18765] }""", 8765)]
-    [InlineData("{}", 8765)]
+    [InlineData("""{ "port": 80 }""", 8775)]
+    [InlineData("""{ "port": 70000 }""", 8775)]
+    [InlineData("""{ "port": 6000 }""", 8775)]
+    [InlineData("""{ "port": "x" }""", 8775)]
+    [InlineData("""{ "port": "18765" }""", 8775)]
+    [InlineData("""{ "port": null }""", 8775)]
+    [InlineData("""{ "port": 18765.5 }""", 8775)]
+    [InlineData("""{ "port": [18765] }""", 8775)]
+    [InlineData("{}", 8775)]
     public void ConfigStoreNormalizesThePortAsSavedPortReadsIt(string json, int expected)
     {
         var path = Path.Combine(Path.GetTempPath(), $"phonebox-port-{Guid.NewGuid():N}.json");
@@ -184,7 +184,7 @@ public sealed class EndpointTests
         try
         {
             var c = new ConfigStore(path).Get();
-            Assert.Equal(8765, c.Port);
+            Assert.Equal(8775, c.Port);
             Assert.Equal("/opt/adb", c.AdbPath);
             Assert.Equal(8086, c.LibreHardwareMonitorPort);
         }
@@ -211,7 +211,7 @@ public sealed class EndpointTests
     [Theory]
     // the saved port applies at the restart, and so does the Wi-Fi port: a save may hand the old local port to Wi-Fi
     [InlineData("""{"port":18765,"lan":{"enabled":true,"port":8765}}""", 18765)]
-    [InlineData("""{"lan":{"enabled":true}}""", 8765)]
+    [InlineData("""{"lan":{"enabled":true}}""", 8775)]
     [InlineData("""{"port":18765,"PORT":19765}""", 19765)]
     // a bad port is refused by SaveError first; here it leaves the running one
     [InlineData("""{"port":"x"}""", 9000)]

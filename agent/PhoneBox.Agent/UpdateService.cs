@@ -21,6 +21,14 @@ public sealed record UpdateStatus(string AgentVersion, string? AppVersion, strin
 /// </summary>
 public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicationLifetime life, ILogger<UpdateService> log) : BackgroundService
 {
+    /// <summary>
+    /// This fork never updates itself or the phone app: every release it could fetch is upstream's (ersinkoc/phonebox)
+    /// and would replace this build. Off in code, whatever "updates" in the settings says. Only the test project sets
+    /// this, to keep testing the inherited updater's parts.
+    /// </summary>
+    internal static bool AllowedForTests;
+    internal bool SelfUpdate { get; init; } = AllowedForTests;
+
     private static readonly string InstallDir = AppPaths.InstallDir;
     private static readonly string ExeName = OperatingSystem.IsWindows() ? "PhoneBoxAgent.exe" : "PhoneBoxAgent";
     private static readonly string Downloads = Path.Combine(AppPaths.LocalDir, "updates");
@@ -88,7 +96,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// The agent can replace itself: from the install folder (setup, zip) or as PhoneBox.app (disk image), and never when a
     /// package manager installed it (<see cref="PackageMarker"/>), even from one of those folders.
     /// </summary>
-    public static bool CanUpdateAgent => CanUpdate(PackageMarker.ManagedBy, RunningInstalled, RunningInBundle);
+    public static bool CanUpdateAgent => AllowedForTests && CanUpdate(PackageMarker.ManagedBy, RunningInstalled, RunningInBundle);
 
     internal static bool CanUpdate(string? managedBy, bool runningInstalled, bool runningInBundle) =>
         managedBy is null && (runningInstalled || runningInBundle);
@@ -145,6 +153,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        if (!SelfUpdate) return;
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("PhoneBox/" + AppPaths.Version);
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         CleanupOldFiles();
@@ -184,6 +193,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>The check itself; the caller holds <see cref="_gate"/> (it is not reentrant).</summary>
     private async Task CheckCoreAsync(CancellationToken ct)
     {
+        if (!SelfUpdate) return;
         try
         {
             _state = "checking";
@@ -213,6 +223,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// </param>
     public async Task ApplyAsync(CancellationToken ct = default, bool automatic = false)
     {
+        if (!SelfUpdate) return;
         var s = Status();
         if (!s.AppUpdate && !s.AgentUpdate) return;
         if (!await _gate.WaitAsync(0, ct)) return;
@@ -277,6 +288,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// </summary>
     public async Task<string?> InstallAppAsync(CancellationToken ct = default)
     {
+        if (!SelfUpdate) return "this build never downloads the app: build it and install it with adb (see README)";
         var targets = adb.MissingApp.Where(adb.UsesDevice).ToArray();
         if (targets.Length == 0) return "no connected phone is missing the app";
         if (!await _gate.WaitAsync(0, ct)) return "an update is already running";
@@ -1178,7 +1190,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>"dumpsys package" for the app; empty when the phone does not answer (the install then goes ahead).</summary>
     private static async Task<string> InstalledDumpAsync(string adbExe, string serial, CancellationToken ct)
     {
-        try { return await Run(adbExe, ["-s", serial, "shell", "dumpsys", "package", "net.oxog.phonebox.deskpanel"], ct, TimeSpan.FromSeconds(20)); }
+        try { return await Run(adbExe, ["-s", serial, "shell", "dumpsys", "package", UsbLink.Package], ct, TimeSpan.FromSeconds(20)); }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { return ""; }
     }
 

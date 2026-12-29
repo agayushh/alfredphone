@@ -9,7 +9,7 @@ namespace PhoneBox.Agent;
 /// </summary>
 public sealed record AgentEndpoint(int Port = AgentEndpoint.DefaultPort, bool FromArgument = false)
 {
-    public const int DefaultPort = 8765;
+    public const int DefaultPort = 8775; // Alfred: beside a PhoneBox agent on 8765
 
     /// <summary>What <see cref="Valid"/> asks of a port, for the messages that refuse one.</summary>
     public const string Rule = "between 1024 and 65535, and not one browsers refuse to open (such as 6000)";
@@ -22,9 +22,11 @@ public sealed record AgentEndpoint(int Port = AgentEndpoint.DefaultPort, bool Fr
         { 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080 };
 
     public string SettingsUrl => $"http://127.0.0.1:{Port}/";
+    /// <summary>The full settings page; "/" is the panel.</summary>
+    public string AdvancedUrl => SettingsUrl + "advanced";
     // the installed agent keeps one lock whatever port it saved: a second launch must find it after a port change. A
     // development agent always has a lock of its own, also with --port 8765 beside an installed agent on another port.
-    public string MutexName => FromArgument ? $@"Local\PhoneBox.Agent.{Port}" : @"Local\PhoneBox.Agent";
+    public string MutexName => FromArgument ? $@"Local\Alfred.Agent.{Port}" : @"Local\Alfred.Agent";
 
     public static bool Valid(int port) => port is >= 1024 and <= 65535 && !BlockedByBrowsers.Contains(port);
 

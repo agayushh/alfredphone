@@ -154,7 +154,14 @@ public sealed class GitHubMonitor(ILogger<GitHubMonitor> log, ConfigStore? confi
     internal bool HoldsSummary => _snap is not null;
 
     /// <summary>Whether anything uses the summary: GitHub is asked only then (PRIVACY.md).</summary>
-    internal bool Wanted => config is null || WantedBy(config.Get());
+    internal bool Wanted => config is null || WantedBy(config.Get())
+        || (Interlocked.Read(ref _askedAt) is var asked and > 0 && Environment.TickCount64 - asked < AskedKeepsMs);
+
+    private const long AskedKeepsMs = 10 * 60_000;
+    private long _askedAt;
+
+    /// <summary>The Alfred panel shows the pull requests: GitHub is asked for ten minutes after it last asked for them.</summary>
+    public void Asked() => Interlocked.Exchange(ref _askedAt, Math.Max(1, Environment.TickCount64));
 
     /// <summary>
     /// A GitHub widget, a Pet that reacts to CI (its default) or a Custom HTML widget (which may read it) on an enabled

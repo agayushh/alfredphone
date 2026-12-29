@@ -52,9 +52,7 @@ public class CatalogTests
     }
 
     [Theory]
-    [InlineData("www/widgets/numpad/widget.js")]
-    [InlineData("www/widgets/numpad/widget.css")]
-    [InlineData("www/widgets/basic.js")]
+    [InlineData("www/widgets/numpad/widget.json")]
     public void ThePanelsWidgetFilesAreEmbeddedUnderTheirPaths(string name)
     {
         using var file = AppPaths.Resource(name);

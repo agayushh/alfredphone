@@ -805,12 +805,9 @@ public sealed class BrowserPanelUnitTests
     }
 
     [Theory]
-    [InlineData("www/manifest.webmanifest")]
-    [InlineData("www/icon-180.png")]
-    [InlineData("www/icon-192.png")]
-    [InlineData("www/icon-512.png")]
-    [InlineData("www/browser.js")]
-    [InlineData("www/locale-zz-browser-panel.js")]
+    [InlineData("www/index.html")]
+    [InlineData("www/app.js")]
+    [InlineData("www/alfred.css")]
     public void TheBrowserPanelsFilesAreEmbedded(string resource)
     {
         using var s = AppPaths.Resource(resource);

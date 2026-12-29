@@ -31,14 +31,14 @@ public sealed class InstallerPortTests : IDisposable
     public void ATakenPortNamesItsProgramAndOffersTheNextFreeOneButNeverTheWifiPort()
     {
         var lines = InstallerPort.Describe(8765, 8765, 8766, Taken(8765, 8767), p => p == 8765 ? "Code (PID 23788)" : null);
-        Assert.Equal(new[] { "saved=8765", "port=8765", "problem=in-use", "program=Code (PID 23788)", "free=8768" }, lines);
+        Assert.Equal(new[] { "saved=8765", "port=8765", "problem=in-use", "program=Code (PID 23788)", "free=8776" }, lines);
     }
 
     [Fact]
     public void TheWifiPortIsAProblemOfItsOwn()
     {
         var lines = InstallerPort.Describe(8765, 8766, 8766, Taken(), _ => "never asked");
-        Assert.Equal(new[] { "saved=8765", "port=8766", "problem=wifi", "free=8767" }, lines);
+        Assert.Equal(new[] { "saved=8765", "port=8766", "problem=wifi", "free=8776" }, lines);
     }
 
     [Fact]
