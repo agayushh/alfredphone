@@ -87,6 +87,18 @@ test('home shows the clock, both accounts, what needs attention and the next to-
   await shot(page, '02-pull-requests');
 });
 
+test('a failed reading is one plain sentence and a plan is named once', async ({ page }) => {
+  const [company, personal] = mock.state.accounts;
+  company.error = 'Could not fetch quota: The request was canceled due to the configured HttpClient.Timeout of 15 seconds elapsing.';
+  personal.plan = 'Max · Max 20x';
+  await open(page);
+  await expect(page.locator('.weather')).toContainText(' · ');
+  await nav(page, 'claude');
+  await expect(page.locator('body')).toContainText('Couldn’t reach Claude just now. Last read');
+  await expect(page.locator('body')).not.toContainText('HttpClient');
+  await expect(page.locator('.plan').nth(1)).toHaveText('Max 20x');
+});
+
 test('light theme follows the phone', async ({ page }) => {
   await page.addInitScript(() => { window.__theme = 'light'; });
   await open(page);

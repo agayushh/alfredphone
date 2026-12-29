@@ -45,7 +45,8 @@ config.json.bak
 # UI tests (tools/ui-tests)
 .ui-site/
 ui-test-report/
-tools/ui-tests/node_modules/
+tools/alfred-tests/node_modules
+tools/alfred-tests/test-results/
 tools/ui-tests/test-results/
 
 .wrongstack/

@@ -7,6 +7,12 @@ import { createClock, longDate } from './clock.js';
 import { freshWeather } from './weather.js';
 import { T, left, running, start, pause, reset, minutesFor } from './focus.js';
 
+/** The agent's quota error for a person: a network failure is one short sentence, not the exception's text. */
+const quotaNote = (e) => !e ? '' : /timeout|canceled|cancelled|could not connect|name or service|network|connection/i.test(e)
+  ? 'Couldn’t reach Claude just now.' : e;
+/** "Max · Max 20x" says Max twice: the more exact half is enough. */
+const planName = (plan) => { const [a, b] = (plan || '').split(' · '); return b?.startsWith(a) ? b : plan || ''; };
+
 const drawn = new WeakMap();
 /** Replaces an element's children only when what they are made from changed. */
 export function fill(el, signature, make) {
@@ -124,7 +130,7 @@ function homeView(go, actions) {
       arrange();
       const w = freshWeather();
       fill(weather, w, () => w ? [h('strong', `${w.temp}°`), h('span', w.text),
-        h('small', `${w.city ? w.city + '  ' : ''}${w.high}° / ${w.low}°${w.rain >= 30 ? `  ${w.rain}% rain` : ''}`)] : h('small', 'No weather yet'));
+        h('small', `${w.city ? w.city + ' · ' : ''}${w.high}° / ${w.low}°${w.rain >= 30 ? ` · ${w.rain}% rain` : ''}`)] : h('small', 'No weather yet'));
       const g = githubLine();
       github.hidden = !g;
       fill(github, g, () => !g ? [] : g.error ? h('span', g.parts[0]) : [
@@ -138,7 +144,7 @@ function homeView(go, actions) {
         h('span.account-name', a.label),
         [['5 h', fiveHour(a)], ['Week', weekly(a)]].map(([name, l]) => h('span.gauge', h('span.gauge-name', name), meter(l?.percent ?? 0),
           h('span.gauge-value', { 'data-level': l ? level(l.percent) : null }, l ? `${Math.round(l.percent)}%` : '—'))),
-        a.error && !a.limits.length ? h('span.account-note', a.error) : null))
+        a.error && !a.limits.length ? h('span.account-note', quotaNote(a.error)) : null))
         : h('p.empty', 'Claude accounts appear once the computer answers.'));
 
       const live = allSessions();
@@ -182,15 +188,15 @@ function claudeView() {
           const main = [fiveHour(a), weekly(a)].filter(Boolean);
           const more = a.limits.filter((l) => !main.includes(l));
           return h('section.account', { 'aria-label': a.label },
-            h('header', h('h2', a.label), h('span.plan', a.plan || '')),
+            h('header', h('h2', a.label), h('span.plan', planName(a.plan))),
             main.length ? h('div.limits', main.map((l) => h('div.limit',
               h('span.limit-name', limitName(l)),
               h('span.limit-value', { 'data-level': level(l.percent) }, String(Math.round(l.percent)), h('small', '%')),
               meter(l.percent),
               h('span.limit-reset', l.resetsAt ? `resets in ${until(l.resetsAt)}` : 'not started'))))
-              : h('p.account-note', a.error || 'No usage reading yet'),
+              : h('p.account-note', quotaNote(a.error) || 'No usage reading yet'),
             more.length ? h('ul.more-limits', more.map((l) => h('li', h('span', l.label), meter(l.percent), h('span', `${Math.round(l.percent)}%`)))) : null,
-            a.limits.length && (a.error || a.stale) ? h('p.account-note', a.error || `Last read ${ago(a.updatedAt)}`) : null,
+            a.limits.length && (a.error || a.stale) ? h('p.account-note', a.updatedAt ? `${a.error ? quotaNote(a.error) + ' ' : ''}Last read ${ago(a.updatedAt)}.` : quotaNote(a.error)) : null,
             a.sessions.length ? h('ul.sessions', [...a.sessions].sort(byStatus).map((s) => sessionRow(s, false)))
               : h('p.empty', 'No sessions running'));
         });
