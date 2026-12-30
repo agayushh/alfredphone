@@ -360,15 +360,133 @@ class MainActivity : Activity(), SensorEventListener {
     private var standbyUsbReceiver: BroadcastReceiver? = null
     private var standbyScreenReceiver: BroadcastReceiver? = null
 
-    /** The panel may hold the display on while it believes the computer is running, or while standby is off. */
+    /** The panel may hold the display on while it believes the computer is running, or while standby is off, and while
+     *  the phone's battery allows it ([BatteryPolicy]). */
     private fun standbyApplyKeepAwake() {
-        if (standbyMode == "off" || standbyHostAlive) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        screenHeld = batteryAllowsScreen()
+        if ((standbyMode == "off" || standbyHostAlive) && screenHeld) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // The new window attributes have to be pushed at WindowManager again: a static page never relayouts on its
         // own, so after clearFlags the old keep-awake wakelock would linger and the screen would never sleep
         // (measured on Android 11). One layout request is enough - the traversal follows.
         window.decorView.requestLayout()
         if (otherPcsWatchLazy.isInitialized()) otherPcsWatch.update() // a released screen asks the other computers nothing
+    }
+
+    // --------------------------------------------------------------------------- the phone's battery
+    // Watched only while the panel is in front. Unplugged: no diagnostics timers, the slowest refresh rate, and the
+    // screen held on only as BatteryPolicy says.
+    private var phonePower: BatteryPolicy.Power? = null // main thread, as the fields below; null = not watched
+    private var powerReceiver: BroadcastReceiver? = null
+    private var screenOffAfterMinutes = 0               // the panel's "On battery" choice; 0 keeps the clock on
+    private var panelAttention = false                  // a permission request or a running focus timer
+    private var lastTouchAt = 0L
+    private var screenHeld = true
+    private var quietStream = false                     // the stream asks for events and a beat only (the clock is up)
+    private val screenRelease = Runnable { refreshScreenHold() }
+
+    private fun batteryAllowsScreen() = BatteryPolicy.keepScreenOn(
+        phonePower, screenOffAfterMinutes, SystemClock.elapsedRealtime() - lastTouchAt, panelAttention)
+
+    /** Applies the screen hold when it changes, and looks again when the chosen idle time is up. */
+    private fun refreshScreenHold() {
+        standbyHandler.removeCallbacks(screenRelease)
+        if (batteryAllowsScreen() != screenHeld) standbyApplyKeepAwake()
+        val left = lastTouchAt + screenOffAfterMinutes * 60_000L - SystemClock.elapsedRealtime()
+        if (screenHeld && phonePower?.plugged == false && screenOffAfterMinutes > 0 && left > 0)
+            standbyHandler.postDelayed(screenRelease, left)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastTouchAt = SystemClock.elapsedRealtime()
+        if (phonePower?.plugged == false) refreshScreenHold()
+    }
+
+    private fun startPowerWatch() {
+        if (powerReceiver != null) return
+        lastTouchAt = SystemClock.elapsedRealtime() // coming to the front is the user's doing
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) { onPower(intent) }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val now = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(receiver, filter)
+        powerReceiver = receiver
+        onPower(now)
+    }
+
+    private fun stopPowerWatch() {
+        powerReceiver?.let { runCatching { unregisterReceiver(it) } }
+        powerReceiver = null
+        phonePower = null
+        standbyHandler.removeCallbacks(screenRelease)
+    }
+
+    private fun readPower(i: Intent?): BatteryPolicy.Power? {
+        if (i == null) return null
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+        val charging = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING
+        return BatteryPolicy.Power(if (level >= 0 && scale > 0) level * 100 / scale else -1, standbyPluggedFrom(i), charging)
+    }
+
+    /** A battery broadcast: most only move the voltage or temperature, which change nothing here. */
+    private fun onPower(intent: Intent?) {
+        val power = readPower(intent) ?: return
+        val before = phonePower
+        if (power == before || destroyed) return
+        phonePower = power
+        if (power.plugged != before?.plugged) {
+            if (power.plugged) startChecks() else stopChecks()
+            applyRefreshRate(!power.plugged)
+            // a cable may be there now: a quiet stream does not look for it by itself
+            if (power.plugged && before != null && quietStream) restartStream()
+        }
+        refreshScreenHold()
+        if (hasWeb) web.evaluateJavascript("window.onAndroidPower && window.onAndroidPower(${JSONObject.quote(powerJson(power).toString())})", null)
+    }
+
+    private fun powerJson(p: BatteryPolicy.Power) =
+        JSONObject().put("level", p.level).put("plugged", p.plugged).put("charging", p.charging)
+
+    /**
+     * Unplugged, the display is asked for its slowest rate; plugged in, the system chooses again. Asked as a rate, not a
+     * mode: a Samsung A52 shows an app only its 90 Hz mode and no other, though it also runs at 60.
+     */
+    private fun applyRefreshRate(slow: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay ?: return
+        val current = display.mode ?: return
+        val modes = display.supportedModes.filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+        val rates = modes.map { it.refreshRate } +
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) modes.flatMap { it.alternativeRefreshRates.toList() } else emptyList()
+        val lp = window.attributes
+        lp.preferredRefreshRate = if (slow) BatteryPolicy.slowRate(rates) else 0f
+        window.attributes = lp
+        Log.i("PhoneBox", "refresh rate: known $rates, asked for ${lp.preferredRefreshRate}")
+    }
+
+    /**
+     * The panel's live stream. A quiet one gets events at once but a state only every 10 s, so a silent connection is
+     * given longer, and it is not reopened every minute to look for a cable.
+     */
+    private fun panelStream(quiet: Boolean) = AgentStream(link, path = if (quiet) "/api/stream?quiet=1" else "/api/stream",
+        readTimeoutMs = if (quiet) QUIET_STREAM_READ_TIMEOUT else AgentLink.STREAM_READ_TIMEOUT,
+        // while the agent can't be reached, the stream asks every second at first (a restart, #2441), then less and less
+        // often, up to every 30 s (#1035): each attempt costs a connection, and the panel's own poll still notices the computer coming back
+        retryMaxMs = PANEL_STREAM_RETRY_MAX_MS, quickRetries = PANEL_STREAM_QUICK_RETRIES, rotateOnWifi = !quiet) { event, data ->
+        markHostAnswer()   // a beat on the live stream is proof of life too
+        val js = "window.onAgentStream && window.onAgentStream(${JSONObject.quote(event)}, ${JSONObject.quote(data)})"
+        runOnUiThread { if (!destroyed) web.evaluateJavascript(js, null) }
+    }
+
+    private fun restartStream() {
+        stream.stop()
+        stream = panelStream(quietStream)
+        if (resumed) stream.start()
     }
 
     /** The panel pushes the configured standby mode and grace from its bridge thread. */
@@ -690,13 +808,7 @@ class MainActivity : Activity(), SensorEventListener {
         // Its clock is uptime, which stops while the phone sleeps: a nap is not a stall.
         watchdog = MainThreadWatchdog(now = { SystemClock.uptimeMillis() }, post = { standbyHandler.post(it) },
             report = { silent -> logStall(silent) })
-        // while the agent can't be reached, the stream asks every second at first (a restart, #2441), then less and less
-        // often, up to every 30 s (#1035): each attempt costs a connection, and the panel's own poll still notices the computer coming back
-        stream = AgentStream(link, retryMaxMs = PANEL_STREAM_RETRY_MAX_MS, quickRetries = PANEL_STREAM_QUICK_RETRIES) { event, data ->
-            markHostAnswer()   // a beat on the live stream is proof of life too
-            val js = "window.onAgentStream && window.onAgentStream(${JSONObject.quote(event)}, ${JSONObject.quote(data)})"
-            runOnUiThread { if (!destroyed) web.evaluateJavascript(js, null) }
-        }
+        stream = panelStream(false)
 
         web = createPanelWebView() ?: run { showWebViewFailure(); return }
         setContentView(web)
@@ -1476,6 +1588,7 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onResume() {
         super.onResume()
         startChecks()
+        startPowerWatch()
         link.trackpadSocket.resume()
         ClipboardService.sync(applicationContext) // Phone bridge: starts, stops or reconnects it to match the switch
         BridgeBatteryJob.restore(applicationContext)
@@ -1513,6 +1626,13 @@ class MainActivity : Activity(), SensorEventListener {
         AppBadges.onChange = { runOnUiThread { tellAppBadges() } }
         tellAppBadges()
         hideSystemUi()
+        if (sensorsWanted) listenToSensors()
+    }
+
+    /** The light and proximity sensors run only for a panel that asked which the phone has (Alfred's does not). */
+    @Volatile private var sensorsWanted = false
+
+    private fun listenToSensors() {
         sensors?.getDefaultSensor(Sensor.TYPE_LIGHT)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
         sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let { sensors?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
     }
@@ -1562,6 +1682,7 @@ class MainActivity : Activity(), SensorEventListener {
         sensors?.unregisterListener(this)
         sensorHandler.removeCallbacks(lightFlush)
         stream.stop()
+        stopPowerWatch()
         stopChecks()
         stopGraphicsWatch()
         // the trackpad's Wi-Fi socket and its reader thread are not kept for a hidden panel, and a late touch (a tap's
@@ -1588,6 +1709,7 @@ class MainActivity : Activity(), SensorEventListener {
         PhoneMediaMonitor.onChange = null
         AppBadges.onChange = null
         standbyDestroyed = true
+        stopPowerWatch()
         standbyHandler.removeCallbacks(standbyTick)
         standbyPowerReceiver?.let { runCatching { unregisterReceiver(it) } }
         standbyUsbReceiver?.let { runCatching { unregisterReceiver(it) } }
@@ -2144,6 +2266,35 @@ class MainActivity : Activity(), SensorEventListener {
             applyHostLocked(locked)
         }
 
+        /** The panel's "On battery" choice: minutes without a touch before the screen may go off, 0 to keep the clock. */
+        @JavascriptInterface
+        fun setOnBattery(key: String, offAfterMinutes: Int) {
+            if (!ok(key)) return
+            runOnUiThread { screenOffAfterMinutes = offAfterMinutes.coerceIn(0, 120); refreshScreenHold() }
+        }
+
+        /** A permission request is up or the focus timer runs: the screen is not released meanwhile. */
+        @JavascriptInterface
+        fun setAttention(key: String, on: Boolean) {
+            if (!ok(key)) return
+            runOnUiThread {
+                if (panelAttention && !on) lastTouchAt = SystemClock.elapsedRealtime() // time to read what ended
+                panelAttention = on
+                refreshScreenHold()
+            }
+        }
+
+        /** While the always-on display is up: the stream brings events at once and otherwise only a slow beat. */
+        @JavascriptInterface
+        fun setQuietStream(key: String, quiet: Boolean) {
+            if (!ok(key)) return
+            runOnUiThread {
+                if (destroyed || quiet == quietStream) return@runOnUiThread
+                quietStream = quiet
+                restartStream()
+            }
+        }
+
         @JavascriptInterface
         fun battery(key: String): String {
             if (!ok(key)) return "{}"
@@ -2171,6 +2322,7 @@ class MainActivity : Activity(), SensorEventListener {
             return JSONObject()
                 .put("level", if (level >= 0) level * 100 / scale else -1)
                 .put("plugged", pluggedType != 0)
+                .put("charging", i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING)
                 .put("temp", temp)
                 .put("source", source)
                 .put("usb", usb ?: JSONObject.NULL)
@@ -2209,6 +2361,7 @@ class MainActivity : Activity(), SensorEventListener {
         /** Which sensors the phone has: {"light": true, "proximity": true}. */
         @JavascriptInterface
         fun sensors(key: String): String = if (!ok(key)) "{}" else JSONObject()
+            .also { runOnUiThread { sensorsWanted = true; if (resumed && !destroyed) listenToSensors() } }
             .put("light", sensors?.getDefaultSensor(Sensor.TYPE_LIGHT) != null)
             .put("proximity", sensors?.getDefaultSensor(Sensor.TYPE_PROXIMITY) != null)
             .toString()
@@ -2690,6 +2843,8 @@ class MainActivity : Activity(), SensorEventListener {
         const val PANEL_STREAM_RETRY_MAX_MS = 30_000L
         /** Its failures that wait only a second before that (#2441); the panel's poll has the same (QUICK_POLLS). */
         const val PANEL_STREAM_QUICK_RETRIES = 8
+        /** The quiet stream sends a state every 10 s. */
+        private const val QUIET_STREAM_READ_TIMEOUT = 25_000
         private const val FD_CENSUS_KEY = "fd-census"
         private const val GRAPHICS_RESTART_KEY = "graphics-loss-restart"
         private val READ_ONLY_IMAGES = setOf("/agent/api/art", "/agent/api/controls/radio-logo", "/agent/api/apps/icon", "/agent/api/discord/img", "/agent/api/shortcuts/icon",
