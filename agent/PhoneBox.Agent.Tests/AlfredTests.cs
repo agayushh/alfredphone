@@ -362,6 +362,7 @@ public sealed class AlfredAccessTests
     [InlineData("/api/alfred/ask")]
     [InlineData("/api/alfred/session")]
     [InlineData("/api/alfred/alerts")]
+    [InlineData("/api/alfred/instruction")]
     public void ItsPathsArePhoneOnly(string path)
     {
         Assert.True(Lan.AllowedOverLan(path));

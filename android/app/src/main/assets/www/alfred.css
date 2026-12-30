@@ -156,6 +156,12 @@ input[type=text], input[type=date], input[type=time] { min-height: var(--row); m
 .talk-result p { color: var(--muted); font-size: 13px; }
 .talk-result .btn { margin-top: 6px; min-height: 44px; font-size: 14px; }
 .talk-now { font-weight: 600; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.talk-form { display: flex; gap: 8px; } .talk-form input { flex: 1; } .talk-form input:disabled { opacity: .5; }
+.talk-hint { color: var(--muted); font-size: 13px; }
+.talk-queue li { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 14px; }
+.talk-text { min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.talk-standing { flex: 1 0 auto; color: var(--muted); } [data-state=delivered] .talk-standing { color: var(--good); } [data-state=expired] .talk-standing { color: var(--warn); }
+.talk-queue .btn { min-height: 44px; font-size: 14px; }
 .talk-jump { position: absolute; right: 8px; bottom: 8px; background: var(--ink); color: var(--bg); }
 
 /* ---------- Claude accounts */

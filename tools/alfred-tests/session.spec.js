@@ -92,3 +92,55 @@ test('with the conversation off it says where to turn it on, and nothing is read
   await expect(page.locator('.talk')).not.toContainText('<img');
   expect((await calls(page, 'haptic')).length).toBeGreaterThan(0);
 });
+
+test('an instruction is queued, can be taken back, and says when it was delivered', async ({ page }) => {
+  await openSession(page);
+  const field = page.getByLabel('Next instruction');
+  const queue = mock.state.talks.s2.instructions;
+  await field.fill('Run the linter & fix "everything" #now');
+  await page.getByRole('button', { name: 'Queue' }).click();
+  await expect(page.locator('.talk-queue li')).toHaveText(/Run the linter.*Only queued: goes in when this turn ends/);
+  expect(queue.items[0].text).toBe('Run the linter & fix "everything" #now');
+  await expect(field).toHaveValue('');
+  await checkLayout(page, '#session');
+  await shot(page, '28-session-instruction');
+  await page.getByRole('button', { name: /^Cancel/ }).click();
+  await expect(page.locator('.talk-queue li')).toHaveCount(0);
+  await field.fill('Then update the changelog');
+  await field.press('Enter');
+  await expect(page.locator('.talk-queue li')).toHaveCount(1);
+  await field.fill('a draft'); // what is being typed survives every refresh
+  Object.assign(queue.items[0], { state: 'delivered', doneAt: Date.now() });
+  await expect(page.locator('.talk-standing')).toHaveText(/^Delivered \d\d:\d\d$/, { timeout: 6000 });
+  await expect(page.getByRole('button', { name: /^Cancel/ })).toHaveCount(0);
+  await expect(field).toHaveValue('a draft');
+});
+
+test('a session that cannot be reached says so, and nothing is lost', async ({ page }) => {
+  await openSession(page);
+  const talk = mock.state.talks.s2;
+  const field = page.getByLabel('Next instruction');
+  // it went idle between the last look and the tap
+  await field.fill('one more thing');
+  await page.route('**/alfred/session?*', (route) => route.abort());
+  talk.instructions.blocked = 'idle';
+  await page.getByRole('button', { name: 'Queue' }).click();
+  await expect(page.locator('#toast')).toContainText('idle');
+  await expect(field).toHaveValue('one more thing');
+  await page.unroute('**/alfred/session?*');
+  talk.status = 'idle';
+  talk.instructions.items = [{ id: 'q', text: 'typed before it was stopped', at: Date.now(), state: 'queued', doneAt: null }];
+  await expect(page.locator('.talk-hint')).toContainText('This session is idle', { timeout: 6000 });
+  await expect(field).toBeDisabled();
+  await expect(page.locator('.talk-standing')).toContainText('Only queued: the turn was stopped');
+  await expect(page.locator('.talk-now')).toBeHidden();
+  await shot(page, '29-session-idle');
+  talk.instructions = { on: true, blocked: 'hook', items: [] };
+  await expect(page.locator('.talk-hint')).toContainText('hook isn’t installed', { timeout: 6000 });
+  await expect(field).toBeHidden();
+  talk.instructions = { on: false, blocked: null, items: [] };
+  await expect(page.locator('.talk-hint')).toContainText('Send instructions from the phone', { timeout: 6000 });
+  await expect(field).toBeHidden();
+  mock.state.talks.s2 = { found: false, instructions: { on: true, items: [{ id: 'q', text: 'too late', at: Date.now(), state: 'queued', doneAt: null }] } };
+  await expect(page.locator('.talk-standing')).toHaveText('Not delivered: the session ended', { timeout: 6000 });
+});

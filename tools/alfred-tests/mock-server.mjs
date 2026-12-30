@@ -58,7 +58,7 @@ export function freshState(now = Date.now()) {
     chat: [],
     // the session screen, by session id: what GET /api/alfred/session answers
     talks: {
-      s2: { found: true, enabled: true, results: true, status: 'busy', activity: 'testing', waitingFor: null, version: 'v1', items: [
+      s2: { found: true, enabled: true, results: true, status: 'busy', activity: 'testing', waitingFor: null, version: 'v1', instructions: { on: true, blocked: null, items: [] }, items: [
         { id: 'm1', kind: 'user', at: now - 720_000, text: 'Add rate limiting to the public API. Keep the limits in config.' },
         { id: 'm2', kind: 'assistant', at: now - 700_000, text: 'I’ll start with the middleware and its tests.' },
         { id: 'm3', kind: 'step', at: now - 690_000, tool: 'Read', detail: 'server.ts', running: false },
@@ -137,6 +137,13 @@ export async function startMock(port = 0) {
       if (!talk) return send({ found: false });
       const unchanged = q.have === talk.version;
       return send({ ...talk, unchanged, items: unchanged || !talk.enabled ? null : talk.items });
+    }
+    if (path === '/alfred/instruction') {
+      const queue = S.talks[q.id].instructions;
+      if (q.cancel) { queue.items = queue.items.filter((i) => i.id !== q.cancel); return send({ ok: true }); }
+      if (queue.blocked) return send({ error: queue.blocked }, 409);
+      queue.items.push({ id: 'i' + queue.items.length, text: q.text, at: Date.now(), state: 'queued', doneAt: null });
+      return send({ ok: true });
     }
     if (path === '/alfred/todo') {
       const t = S.todos.find((x) => x.id === q.id);
