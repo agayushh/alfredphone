@@ -20,6 +20,15 @@
     <string name="ok">OK</string>
     <!-- Shown instead of the panel when Android cannot start its WebView (#385). -->
     <string name="webview_failed">The panel can\'t run on this phone: Android could not start its WebView. Some Android 5 phones can\'t run the WebView versions Alfred needs.</string>
+    <!-- Claude Code's prompts as notifications (PromptAlertService). -->
+    <string name="prompts_channel">Claude Code prompts</string>
+    <string name="prompts_connection_channel">Connection for prompts</string>
+    <string name="prompts_connection_title">Alfred is waiting for Claude Code prompts</string>
+    <string name="prompts_allow">Allow</string>
+    <string name="prompts_deny">Deny</string>
+    <string name="prompts_unlock">Unlock the phone, then tap Allow again.</string>
+    <string name="prompts_open">Open Alfred to answer this one.</string>
+    <string name="prompts_unreachable">The computer could not be reached. Try again.</string>
     <!-- Phone bridge (clipboard sharing with the paired Mac): the screen, the service's notification and the send results. -->
     <string name="bridge_title">Phone bridge</string>
     <string name="bridge_clipboard_switch">Share the clipboard with the Mac</string>

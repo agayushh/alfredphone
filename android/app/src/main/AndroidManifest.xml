@@ -203,6 +203,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Claude Code's prompts as notifications while the panel is not in front; runs only while its switch is on. -->
+        <service
+            android:name=".PromptAlertService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- Phone bridge notifications: sees the phone's notifications to show them on the Mac. Disabled until the notification
              switch is on (BridgeEntryPoints), so it is not in the system's Notification access list for anyone else. -->
         <service
@@ -225,7 +231,8 @@
         </receiver>
 
         <service android:name=".BridgeBatteryJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
-        <!-- Disabled until Phone bridge is turned on (BridgeEntryPoints): for everyone else the app does not start at boot. -->
+        <!-- Disabled until Phone bridge or the prompt notifications are turned on (BridgeEntryPoints): for everyone else the app
+             does not start at boot. -->
         <receiver android:name=".BridgeBootReceiver" android:enabled="false" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

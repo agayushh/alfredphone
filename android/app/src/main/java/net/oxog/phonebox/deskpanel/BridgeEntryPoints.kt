@@ -26,11 +26,16 @@ object BridgeEntryPoints {
     /** Safe to call on every resume: a component already in the wanted state is not touched (each change is written to disk). */
     fun setEnabled(context: Context, on: Boolean) {
         val pm = context.packageManager
-        val names = mutableListOf(SendToMacActivity::class.java.name, BridgeBootReceiver::class.java.name, TILE_PREFERENCES)
+        val names = mutableListOf(SendToMacActivity::class.java.name, TILE_PREFERENCES)
         // by name, and only from Android 7: the tile class extends TileService, which older systems do not have
         if (Build.VERSION.SDK_INT >= 24) names += "net.oxog.phonebox.deskpanel.SendClipboardTile"
         for (name in names) setComponent(pm, ComponentName(context.packageName, name), on)
+        updateBoot(context)
     }
+
+    /** The app starts with the phone only for a service that has to run again: the clipboard's or the prompts'. */
+    fun updateBoot(context: Context) = setComponent(context.packageManager, ComponentName(context, BridgeBootReceiver::class.java),
+        BridgePrefs.clipboardEnabled(context) || BridgePrefs.promptAlertsEnabled(context))
 
     private fun setComponent(pm: PackageManager, component: ComponentName, on: Boolean) {
         val current = pm.getComponentEnabledSetting(component)
