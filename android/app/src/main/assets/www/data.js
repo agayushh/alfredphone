@@ -16,6 +16,7 @@ export function loadData() {
     try {
       const d = await api('/alfred', { timeout: 8000 });
       S.data = d;
+      S.batteryAt = Date.now();
       takePrefs(d.prefs || {});
       // session titles and chat stay in memory; the cache for an offline start holds the list and the accounts' limits
       store.set('data', { todos: d.todos, accounts: (d.accounts || []).map((a) => ({ ...a, sessions: [] })), other: [], github: null });

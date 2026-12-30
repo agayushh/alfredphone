@@ -267,6 +267,7 @@ public static class AlfredPrefs
         ["aodWeather"] = Bool,
         ["aodUsage"] = Bool,
         ["aodTodo"] = Bool,
+        ["aodBattery"] = Bool,
         ["batteryOffMin"] = Number(0, 120),
         ["aodIdleSec"] = Number(0, 3600),
         ["aodNight"] = Bool,

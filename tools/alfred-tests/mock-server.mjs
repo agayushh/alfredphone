@@ -20,6 +20,7 @@ export function freshState(now = Date.now()) {
     ran: [],
     asks: [],
     seq: 0,
+    battery: { percent: 60, status: 'plugged' },
     hits: [],
     todos: [
       { id: 'a1', text: 'Review the payments migration', done: false, due: new Date(now).toLocaleDateString('sv'), createdAt: now - 5000, doneAt: null },
@@ -116,7 +117,7 @@ export async function startMock(port = 0) {
     if (req.method === 'POST') S.writes.push(path + url.search);
 
     if (path === '/alfred') {
-      return send({ todos: S.todos, canUndo: S.removed.length > 0, prefs: S.prefs, accounts: S.accounts, other: [], github: S.github, chat: S.chat,
+      return send({ todos: S.todos, canUndo: S.removed.length > 0, prefs: S.prefs, accounts: S.accounts, other: [], github: S.github, battery: S.battery, chat: S.chat,
         assistant: { busy: S.busy, available: true, account: 'claude@Personal' }, local: S.local, pendingUsb: S.local ? S.pendingUsb : null });
     }
     if (path === '/alfred/todo') {
