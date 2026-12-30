@@ -108,7 +108,7 @@ public sealed class ClaudeQuestionAnswerTests : IDisposable
     [InlineData("""{"questions":[{"question":"Q?","options":[{"label":"x"},{"label":"x"}]}]}""")] // two labels the same
     [InlineData("""{"questions":[{"question":"Q?","question":"R?","options":[{"label":"x"}]}]}""")] // a field name twice
     [InlineData("""{"questions":[{"question":"Q?","options":[{"label":"x"}]}],"questions":[]}""")]
-    public void AnyOtherShapeKeepsTheTextCard(string input) => Assert.Null(ClaudeHook.AnswerableQuestion(Json(input)));
+    public void AnyOtherShapeIsNotTheSimpleCard(string input) => Assert.Null(ClaudeHook.AnswerableQuestion(Json(input)));
 
     [Theory]
     [InlineData(10, 1, 0, true)] // at the limit of choices
@@ -138,7 +138,7 @@ public sealed class ClaudeQuestionAnswerTests : IDisposable
     [Fact]
     public void TheAnsweredInputRepeatsTheWholeInputAndAddsTheAnswer()
     {
-        var input = ClaudeHook.AnsweredInput(Json(OneQuestion), "Which framework?", "Vue");
+        var input = ClaudeQuestions.AnsweredInput(Json(OneQuestion), new Dictionary<string, string> { ["Which framework?"] = "Vue" });
         Assert.Equal("Vue", Assert.Single(input["answers"]!.AsObject()).Value!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Json(OneQuestion).GetProperty("questions").GetRawText()), input["questions"]));
     }
@@ -213,7 +213,7 @@ public sealed class ClaudeQuestionAnswerTests : IDisposable
     {
         var log = new ListLogger();
         var store = Store(log);
-        var two = """{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"B?","options":[{"label":"y"}]}]}""";
+        var two = """{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"A?","options":[{"label":"y"}]}]}""";
         var asking = ClaudeHook.HandleAsync(Request(two), Config(answerQuestions: true), store, Sessions(), CancellationToken.None);
         var card = await CardAsync(store);
         Assert.Null(card.Options);
@@ -221,6 +221,100 @@ public sealed class ClaudeQuestionAnswerTests : IDisposable
         Assert.DoesNotContain(log.Lines, l => l.Contains("A?")); // the reason, never the question
         Assert.True(store.Decide(card.Id, "skip"));
         await asking;
+    }
+
+    private const string Several = """
+        {"questions":[
+          {"header":"Framework","question":"Which framework?","options":[{"label":"React"},{"label":"Vue"}]},
+          {"header":"Extras","question":"Which extras?","multiSelect":true,"options":[{"label":"Tests"},{"label":"Docs","description":"A short README"},{"label":"CI"}]}]}
+        """;
+
+    [Fact]
+    public void SeveralQuestionsAndMultiSelectAreRead()
+    {
+        var q = ClaudeQuestions.Read(Json(Several))!;
+        Assert.Equal(["Which framework?", "Which extras?"], q.Select(x => x.Question));
+        Assert.Equal([false, true], q.Select(x => x.Multi));
+        Assert.Equal("Extras", q[1].Header);
+        Assert.Equal("A short README", q[1].Options[1].Description);
+    }
+
+    [Theory]
+    [InlineData("""{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"A?","options":[{"label":"y"}]}]}""")] // an answer could not say which
+    [InlineData("""{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"B?","options":[{"label":"y"}],"kind":"text"}]}""")]
+    [InlineData("""{"questions":[{"question":"A?","options":[{"label":"x"}]},{"question":"B?"}]}""")]
+    [InlineData("""{"questions":[{"question":"1","options":[{"label":"x"}]},{"question":"2","options":[{"label":"x"}]},{"question":"3","options":[{"label":"x"}]},{"question":"4","options":[{"label":"x"}]},{"question":"5","options":[{"label":"x"}]}]}""")]
+    public void AnUnclearSetOfQuestionsIsNotAnswerable(string input) => Assert.Null(ClaudeQuestions.Read(Json(input)));
+
+    [Fact]
+    public async Task SeveralQuestionsAreAnsweredTogether()
+    {
+        var store = Store();
+        var asking = ClaudeHook.HandleAsync(Request(Several), Config(answerQuestions: true, typedAnswers: true), store, Sessions(), CancellationToken.None);
+        var card = await CardAsync(store);
+        Assert.Null(card.Options);
+        Assert.Equal(2, card.Questions!.Length);
+        Assert.Equal(ClaudeHook.QuestionDetail(Json(Several)), card.Detail); // PostToolUse still finds the card
+        Assert.False(store.Decide(card.Id, "answer", "Vue")); // one answer is not all of them
+        Assert.False(store.Decide(card.Id, "allow"));
+        Assert.False(store.Decide(card.Id, "answers", """[{"pick":[1]}]"""));
+        Assert.True(store.Decide(card.Id, "answers", """[{"pick":[1]},{"pick":[2,0],"text":" and a changelog "}]"""));
+
+        var decision = Decision(await asking);
+        Assert.Equal("allow", decision.GetProperty("behavior").GetString());
+        var input = decision.GetProperty("updatedInput");
+        Assert.Equal("Vue", input.GetProperty("answers").GetProperty("Which framework?").GetString());
+        Assert.Equal("Tests, CI, and a changelog", input.GetProperty("answers").GetProperty("Which extras?").GetString());
+        Assert.Equal(2, input.GetProperty("questions").GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData("""[{"pick":[0]},{"pick":[]}]""")] // one left open
+    [InlineData("""[{"pick":[0]},{}]""")]
+    [InlineData("""[{"pick":[0,1]},{"pick":[0]}]""")] // two for a single choice
+    [InlineData("""[{"pick":[0],"text":"both"},{"pick":[0]}]""")]
+    [InlineData("""[{"pick":[2]},{"pick":[0]}]""")] // no such choice
+    [InlineData("""[{"pick":[-1]},{"pick":[0]}]""")]
+    [InlineData("""[{"pick":[0]},{"pick":[1,1]}]""")]
+    [InlineData("""[{"pick":["React"]},{"pick":[0]}]""")]
+    [InlineData("""[{"pick":[0],"more":1},{"pick":[0]}]""")]
+    [InlineData("""[{"pick":[0]},{"text":5}]""")]
+    [InlineData("""{"pick":[0]}""")]
+    [InlineData("nonsense")]
+    [InlineData("")]
+    public void AnswersThatDoNotFitTheQuestionsAreRefused(string answers) =>
+        Assert.Null(ClaudeQuestions.Answer(ClaudeQuestions.Read(Json(Several))!, typedAllowed: true, answers));
+
+    [Fact]
+    public void ATypedAnswerAmongSeveralNeedsItsSwitchToo()
+    {
+        var questions = ClaudeQuestions.Read(Json(Several))!;
+        const string typed = """[{"text":"Svelte"},{"pick":[0]}]""";
+        Assert.Null(ClaudeQuestions.Answer(questions, typedAllowed: false, typed));
+        var answer = ClaudeQuestions.Answer(questions, typedAllowed: true, typed);
+        Assert.True(answer!.Value.Typed);
+        Assert.Equal("Svelte", answer.Value.Answers["Which framework?"]);
+        Assert.False(ClaudeQuestions.Answer(questions, true, """[{"pick":[0]},{"pick":[0]}]""")!.Value.Typed);
+    }
+
+    [Theory]
+    [InlineData(true)] // left to the computer from the phone
+    [InlineData(false)] // the switch went off while the card waited
+    public async Task SeveralQuestionsMayStillBeLeftToTheComputer(bool skip)
+    {
+        var store = Store();
+        var cfg = Config(answerQuestions: true);
+        var asking = ClaudeHook.HandleAsync(Request(Several), cfg, store, Sessions(), CancellationToken.None);
+        var card = await CardAsync(store);
+        Assert.False(card.Custom);
+        if (skip) Assert.True(store.Decide(card.Id, "skip"));
+        else
+        {
+            Config(answerQuestions: false);
+            File.SetLastWriteTimeUtc(Path.Combine(_dir, "config.json"), DateTime.UtcNow.AddMinutes(1));
+            Assert.True(store.Decide(card.Id, "answers", """[{"pick":[0]},{"pick":[0]}]"""));
+        }
+        Assert.Null(await asking);
     }
 
     [Fact]
