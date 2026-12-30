@@ -25,6 +25,8 @@ namespace PhoneBox.Agent;
 /// <param name="Machine">For Claude Code on another machine: the name of the machine whose key the hook carried, set on
 /// this computer (never taken from the request). The phone shows the card as remote, with that name. Null for a request
 /// from this computer.</param>
+/// <param name="Questions">Several questions in one card, or one that takes more than one choice (Claude Code). They are answered
+/// together ("answers", see <see cref="ClaudeQuestions.Answer"/>), or left to the computer ("skip").</param>
 /// <param name="MachineId">The id of that machine: what the card belongs to. Withdrawals and the cap on waiting cards
 /// go by it, so renaming a machine keeps its cards its own and a name given to another machine later never matches
 /// them. Kept on this computer: the phone gets the name only.</param>
@@ -32,7 +34,7 @@ public sealed record Approval(string Id, string Source, string Session, string P
     string? Description, long CreatedAt, long ExpiresAt, string Kind = "permission",
     ApprovalOption[]? Options = null, bool Custom = false, bool Always = false,
     long AlwaysNotBefore = 0, string? AlwaysPattern = null, bool HighRisk = false, bool Reply = false,
-    string? UntitledProject = null, string? Machine = null,
+    string? UntitledProject = null, string? Machine = null, ApprovalQuestion[]? Questions = null,
     [property: System.Text.Json.Serialization.JsonIgnore] string? MachineId = null);
 
 /// <summary>One answer an agent question can be answered with.</summary>
@@ -242,7 +244,10 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log, 
             // the card's choices are matched exactly as they were offered (no trimming or capping first); a typed
             // answer is trimmed and capped for the reply
             string Typed(string s) { var t = s.Trim(); return t.Length > 500 ? t[..500] : t; }
-            if (decision == "skip" && a.Options is not { Length: > 0 } && !a.Custom) result = "skip";
+            if (a.Questions is { } questions)
+                result = decision == "skip" ? "skip"
+                    : decision == "answers" && ClaudeQuestions.Answer(questions, a.Custom, raw) is not null ? raw : null;
+            else if (decision == "skip" && a.Options is not { Length: > 0 } && !a.Custom) result = "skip";
             else if (decision == "answer" && raw.Length > 0
                 && a.Options is { Length: > 0 } opts && Array.Find(opts, o => o.Value == raw) is { } hit)
                 result = hit.Value;

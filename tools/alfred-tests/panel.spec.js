@@ -230,7 +230,7 @@ test('approval: a high-risk one needs a second, deliberate tap and shows the who
   const command = Array.from({ length: 30 }, (_, i) => `rm -rf build/output-${i} \\`).join('\n') + '\necho END-OF-COMMAND';
   mock.state.approvals = [prompt({ highRisk: true, detail: command, always: true, alwaysPattern: 'rm *' })];
   await arrive(page);
-  const allow = page.locator('#approval .ap-foot .btn.primary');
+  const allow = page.locator('#approval .ap-foot .btn.primary:visible');
   await expect(page.locator('.ap-detail')).toContainText('END-OF-COMMAND');
   await expect(page.locator('.ap-risk')).toBeVisible();
   await expect(page.getByRole('button', { name: /Always allow/ })).toBeDisabled();
@@ -263,6 +263,44 @@ test('approval: questions with options, a typed answer and a reply card', async 
   await page.getByLabel('Your answer').fill('run the linter too');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect.poll(() => mock.state.decisions.at(-1)).toEqual({ id: 'q2', decision: 'answer', value: 'run the linter too' });
+});
+
+test('approval: several questions, one with more than one choice, are answered together', async ({ page }) => {
+  await open(page);
+  const questions = [
+    { question: 'Which database should the tests use?', header: 'Database', multi: false, options: [{ value: 'SQLite', label: 'SQLite', description: 'Fast, in memory' }, { value: 'Postgres', label: 'Postgres' }] },
+    { question: 'What else belongs in this change?', header: 'Extras', multi: true, options: [{ value: 'Docs', label: 'Docs' }, { value: 'Changelog', label: 'Changelog' }, { value: 'CI', label: 'CI' }] },
+  ];
+  mock.state.approvals = [prompt({ id: 'q3', kind: 'question', tool: 'Claude has a question', description: null, detail: 'Database: Which…', custom: true, questions })];
+  await arrive(page);
+  const send = page.getByRole('button', { name: 'Send answers' });
+  await expect(page.locator('.ap-ask')).toHaveCount(2);
+  await expect(page.locator('.ap-detail')).toBeHidden();
+  await expect(send).toBeDisabled();
+  await page.getByRole('radio', { name: /Postgres/ }).click();
+  await page.getByRole('radio', { name: /SQLite/ }).click();
+  await expect(page.getByRole('radio', { name: /Postgres/ })).toHaveAttribute('aria-checked', 'false');
+  await expect(send).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'CI' }).click();
+  await page.getByRole('checkbox', { name: 'Docs' }).click();
+  await expect(send).toBeEnabled();
+  await checkLayout(page, '#approval');
+  await shot(page, '26-approval-questions');
+  // a typed answer replaces a single choice, and adds to several
+  await page.getByLabel('Your own answer to: Which database should the tests use?').fill('MariaDB');
+  await expect(page.getByRole('radio', { name: /SQLite/ })).toHaveAttribute('aria-checked', 'false');
+  await page.getByLabel('Your own answer to: What else').fill('a migration note');
+  await arrive(page); // the same card again: what was chosen stays
+  await send.click();
+  await expect.poll(() => mock.state.decisions.length).toBe(1);
+  expect(mock.state.decisions[0].decision).toBe('answers');
+  expect(JSON.parse(mock.state.decisions[0].value)).toEqual([{ pick: [], text: 'MariaDB' }, { pick: [0, 2], text: 'a migration note' }]);
+  mock.state.approvals = [prompt({ id: 'q4', kind: 'question', detail: '', questions })];
+  await arrive(page);
+  await expect(page.locator('.ap-ask input')).toHaveCount(0); // no typed answers without their switch
+  await expect(send).toBeDisabled();
+  await page.getByRole('button', { name: 'Answer on the computer' }).click();
+  await expect.poll(() => mock.state.decisions.at(-1)).toEqual({ id: 'q4', decision: 'skip' });
 });
 
 test('approval: an expired one locks and leaves', async ({ page }) => {
