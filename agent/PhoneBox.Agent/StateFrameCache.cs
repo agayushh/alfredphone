@@ -116,6 +116,11 @@ internal sealed class StateFrameGate(long keepaliveMs = StateFrameGate.Keepalive
     private string? _lastContent;
     private long _lastSentAt;
 
+    /// <summary>A quiet stream's beat: well inside the 25 s the app waits on it, and the 12 s of the data standby.</summary>
+    public const long QuietBeatMs = 10_000;
+
+    public bool QuietBeatDue(long now) => _lastContent is null || now - _lastSentAt >= QuietBeatMs;
+
     public bool ShouldSend(string content, long now)
     {
         if (_lastContent is not null && string.Equals(content, _lastContent, StringComparison.Ordinal)

@@ -456,6 +456,17 @@ public sealed class AlfredBatteryTests
         ]);
         Assert.Equal((60, "plugged"), (reading!.Percent, reading.Status));
     }
+
+    [Fact]
+    public void AQuietStreamSendsABeatEveryTenSeconds()
+    {
+        var gate = new StateFrameGate();
+        Assert.True(gate.QuietBeatDue(5000));
+        Assert.True(gate.ShouldSend("a", 5000));
+        Assert.False(gate.QuietBeatDue(5000 + StateFrameGate.QuietBeatMs - 1));
+        Assert.True(gate.QuietBeatDue(5000 + StateFrameGate.QuietBeatMs));
+        Assert.True(gate.ShouldSend("a", 5000 + StateFrameGate.QuietBeatMs));
+    }
 }
 
 /// <summary>The real request gate in front of the real routes on loopback ports, as in <see cref="UsbTrustGateTests"/>.</summary>
