@@ -72,14 +72,24 @@ public static partial class ClaudeHook
     public const string StopEndpoint = "/api/hooks/claude/stop";
     internal const string ReplyTitle = "Claude finished: reply";
 
+    /// <remarks>
+    /// An instruction queued on the phone (<see cref="SessionInstructions"/>) goes first and needs no card: it is handed over
+    /// at once, also with Reply from the phone off. With nothing queued this changes nothing about how long the hook takes.
+    /// </remarks>
     public static async Task<object?> HandleStopAsync(JsonElement input, ConfigStore cfg, ApprovalStore approvals, SessionMonitor? sessions,
-        CancellationToken aborted, ClaudeRemoteMachine? machine = null)
+        CancellationToken aborted, ClaudeRemoteMachine? machine = null, SessionInstructions? instructions = null)
     {
+        // only for a session of this computer, and only while the switch is on
+        object? Queued() => machine is null && !aborted.IsCancellationRequested && cfg.Get().Claude.Instructions
+            && input.ValueKind == JsonValueKind.Object && Str(input, "session_id") is { Length: > 0 } id && instructions?.Take(id) is { } text
+            ? new { decision = "block", reason = text } : null;
+        if (Queued() is { } next) return next;
         var c = cfg.Get().Claude;
         if (!c.ReplyOnStop) return null;
         if (c.OnlyWhenAway && Idle.Seconds() < 60) { approvals.Skipped("Claude Code", "the computer is in use (Only when I am away)"); return null; }
         var reply = await AskReplyAsync(input, c, approvals, sessions, aborted, machine);
-        return reply is null ? null : new { decision = "block", reason = reply };
+        // typed on the session's screen while the card waited: the card was taken down for it (AlfredRemoteApi.Instruct)
+        return reply is null ? Queued() : new { decision = "block", reason = reply };
     }
 
     /// <summary>Puts the reply card up and waits for it: the typed reply, or null without one (Done, no phone, the time

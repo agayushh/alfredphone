@@ -190,6 +190,7 @@ if (OperatingSystem.IsLinux())
 #endif
 builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<ApprovalStore>();
+builder.Services.AddSingleton<SessionInstructions>();
 builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
 builder.Services.AddSingleton<AppConsole>();
@@ -495,7 +496,7 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
         services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
         new AlfredBattery(SystemMonitor.ReadPcBattery));
-    AlfredRemoteApi.Map(app, configStore.Get, id =>
+    AlfredRemoteApi.Map(app, services.GetRequiredService<SessionInstructions>(), services.GetRequiredService<ApprovalStore>(), configStore.Get, id =>
     {
         // as /api/work/conversation: a stopped WSL distro is not read, a session of an extra folder is read from there
         var home = sessionMonitor.ConversationHome(id, out var usable);
@@ -1960,13 +1961,14 @@ app.MapPost(ClaudeHook.Endpoint, async (HttpRequest req, ConfigStore cfg, Approv
     return HookOutput(output, req.HttpContext, cfg);
 });
 // Claude Code Stop hook: with Reply from the phone on, waits for a typed reply, prints nothing otherwise.
-app.MapPost(ClaudeHook.StopEndpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions) =>
+app.MapPost(ClaudeHook.StopEndpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions, SessionInstructions instructions) =>
 {
     JsonElement input;
     try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
     catch (JsonException) { return Results.Text(""); }
-    var output = await ClaudeHook.HandleStopAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted, RemoteMachine(req.HttpContext));
-    return HookOutput(output, req.HttpContext, cfg);
+    var output = await ClaudeHook.HandleStopAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted, RemoteMachine(req.HttpContext), instructions);
+    var answer = HookOutput(output, req.HttpContext, cfg);
+    return output is not null && input.TryGetProperty("session_id", out var id) ? new SessionInstructions.Answer(answer, instructions, id.GetString()!) : answer;
 });
 // Claude Code went on without the phone (answered in its own window): withdraw that card. A remote machine withdraws
 // only its own cards.
