@@ -15,7 +15,8 @@ const shell = () => {
   window.__calls = [];
   const log = (name, result) => (key, ...args) => { window.__calls.push([name, key, ...args]); return typeof result === 'function' ? result(...args) : result; };
   window.Android = {
-    battery: log('battery', JSON.stringify({ level: 80, plugged: true, temp: 30, source: 'usb' })),
+    battery: log('battery', () => JSON.stringify(window.__power || { level: 80, plugged: true, charging: true, temp: 30, source: 'usb' })),
+    setQuietStream: log('setQuietStream'), setOnBattery: log('setOnBattery'), setAttention: log('setAttention'),
     buzz: log('buzz'), haptic: log('haptic'), is24Hour: log('is24Hour', true), setBrightness: log('setBrightness'),
     setStandby: log('setStandby'), setHostLocked: log('setHostLocked'), setOrientation: log('setOrientation'), setVolumeKeys: log('setVolumeKeys'),
     connectionSettings: log('connectionSettings'), systemTheme: log('systemTheme', () => window.__theme || 'dark'),
@@ -403,4 +404,91 @@ test('nothing from the computer is read as HTML', async ({ page }) => {
   await nav(page, 'claude');
   await expect(page.locator('.view-claude')).toContainText('<img');
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
+
+const unplugged = () => { window.__power = { level: 55, plugged: false, charging: false }; };
+const power = (page, p) => page.evaluate((v) => { window.__power = v; window.onAndroidPower(JSON.stringify(v)); }, p);
+
+test('on battery the clock comes after 30 seconds, very dim; plugged in it waits as before', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await page.clock.runFor(60_000);
+  await expect(page.locator('#aod')).toBeHidden();
+  await power(page, { level: 55, plugged: false, charging: false });
+  await page.clock.runFor(2000);
+  await expect(page.locator('#aod')).toBeVisible();
+  expect((await calls(page, 'setBrightness')).at(-1)).toEqual(['setBrightness', 'test-key', 0.02]);
+  await power(page, { level: 55, plugged: true, charging: true });
+  await expect.poll(async () => (await calls(page, 'setBrightness')).at(-1)).toEqual(['setBrightness', 'test-key', 0.08]);
+});
+
+/** Lets the panel run on a stream that brings a beat every 10 s, and counts its timers and requests for some minutes. */
+async function countAod(page, { live = true } = {}) {
+  await page.clock.install({ time: new Date(2026, 0, 5, 12, 0, 0) });
+  // registered after the fake clock, so that it wraps the clock's timers
+  await page.addInitScript(() => {
+    window.__timers = 0;
+    for (const name of ['setTimeout', 'setInterval']) {
+      const real = window[name];
+      window[name] = (fn, ms, ...rest) => real(typeof fn === 'function' ? (...a) => { if (ms !== 4000 && ms !== 8000) window.__timers++; return fn(...a); } : fn, ms, ...rest);
+    }
+  });
+  await open(page);
+  const beat = () => page.evaluate(() => window.onAgentStream('state', JSON.stringify({ evSeq: 0 })));
+  if (live) await page.evaluate(() => window.onAgentStream('open', '{}'));
+  await beat();
+  await page.getByRole('button', { name: 'Always-on display' }).click();
+  const run = async (seconds) => {
+    // a second at a time, so that the mock's answers arrive before the clock runs on
+    for (let s = 0; s < seconds; s++) {
+      if (live && s % 10 === 0) await beat();
+      await page.clock.runFor(1000);
+      await page.waitForTimeout(10);
+    }
+  };
+  await run(60);
+  const start = await page.evaluate(() => window.__timers);
+  mock.state.hits.length = 0;
+  await run(300);
+  const per = (n) => n / 5;
+  const hit = (p) => per(mock.state.hits.filter((x) => x === p).length);
+  return { timers: per(await page.evaluate(() => window.__timers) - start), total: per(mock.state.hits.length),
+    state: hit('/state'), data: hit('/alfred'), approvals: hit('/approvals') };
+}
+
+test('always-on display does next to nothing between minutes while the stream is up', async ({ page }) => {
+  const c = await countAod(page);
+  console.log('AOD per minute, stream up:', JSON.stringify(c));
+  expect((await calls(page, 'setQuietStream')).at(-1)).toEqual(['setQuietStream', 'test-key', true]);
+  expect(c.state).toBe(0);
+  expect(c.data).toBeLessThanOrEqual(1.2);
+  expect(c.approvals).toBeLessThanOrEqual(1.2);
+  expect(c.total).toBeLessThanOrEqual(3);
+  expect(c.timers).toBeLessThanOrEqual(10);
+  await page.locator('#aod').click();
+  expect((await calls(page, 'setQuietStream')).at(-1)).toEqual(['setQuietStream', 'test-key', false]);
+});
+
+test('without a stream the always-on display asks every five seconds for requests', async ({ page }) => {
+  const c = await countAod(page, { live: false });
+  console.log('AOD per minute, stream down:', JSON.stringify(c));
+  expect(c.approvals).toBeGreaterThanOrEqual(10);
+  expect(c.state).toBeLessThanOrEqual(12.5);
+});
+
+test('a focus timer ends on time in the always-on display, and holds the screen meanwhile', async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 0, 5, 12, 0, 17) });
+  await page.addInitScript(unplugged);
+  await open(page);
+  await nav(page, 'focus');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect.poll(async () => { await page.clock.runFor(1000); return (await calls(page, 'setAttention')).at(-1)?.[2]; }).toBe(true);
+  await page.clock.runFor(31_000);
+  await expect(page.locator('#aod')).toBeVisible();
+  await expect(page.locator('.aod-alert')).toContainText('Focus 24 min');
+  await page.clock.runFor(24 * 60_000);
+  await expect(page.locator('#aod')).toBeVisible();
+  await page.clock.runFor(40_000);
+  await expect(page.locator('#aod')).toBeHidden();
+  await expect(page.locator('.focus-note')).toContainText('Take the break');
 });

@@ -80,6 +80,7 @@ function disarm() {
 function render() {
   const e = build();
   const a = approvals[0];
+  count();
   if (!a) {
     if (shown !== null) { e.desc.textContent = e.detail.textContent = ''; e.choices.replaceChildren(); e.text.value = ''; }
     e.box.hidden = true;
@@ -173,9 +174,15 @@ function tick() {
   } else if (left > 0) e.box.classList.remove('expired');
 }
 
-setInterval(() => {
+// counts down once a second, only while a request is up
+let counting = null;
+function count() {
+  if (approvals[0]) counting ??= setInterval(second, 1000);
+  else { clearInterval(counting); counting = null; }
+}
+function second() {
   const a = approvals[0];
-  if (!a) return;
+  if (!a) { count(); return; }
   if (alwaysLeft > 0 && shown === a.id) {
     alwaysLeft--;
     paintAlways();
@@ -187,7 +194,7 @@ setInterval(() => {
     else armed.button.textContent = `Tap again to confirm · ${armed.left}`;
   }
   tick();
-}, 1000);
+}
 
 function arm(button, restore) {
   disarm();

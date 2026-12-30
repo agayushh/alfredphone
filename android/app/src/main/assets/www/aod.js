@@ -5,11 +5,19 @@ import { createClock, longDate } from './clock.js';
 import { freshWeather } from './weather.js';
 import { openTodos, accounts, fiveHour, weekly, allSessions, clockText } from './views.js';
 import { T, running, left } from './focus.js';
+import { onBattery } from './battery.js';
+
+// unplugged: the clock comes soon and very dim
+const BATTERY_IDLE_SEC = 30;
+const BATTERY_BRIGHTNESS = 0.02;
 
 let on = false;
 let why = null; // 'manual' | 'idle' | 'night'
 let lastTouch = Date.now();
-let shiftAt = 0;
+let shifted = null; // the minute the picture last moved
+let brightness = null;
+let changed = () => {};
+export const onAodChange = (fn) => { changed = fn; };
 let closedAt = 0;
 let clock = null, parts = null;
 export const aodOn = () => on;
@@ -41,9 +49,18 @@ export function enter(reason = 'manual') {
   document.activeElement?.blur?.();
   p.box.hidden = false;
   document.body.classList.add('aod-on');
-  shiftAt = 0;
+  shifted = null;
+  brightness = null;
   update(new Date());
-  native('setBrightness', null, Number(pref('aodBrightness')));
+  changed(true);
+}
+
+function dim() {
+  const chosen = Number(pref('aodBrightness'));
+  const want = onBattery() ? Math.min(chosen, BATTERY_BRIGHTNESS) : chosen;
+  if (want === brightness) return;
+  brightness = want;
+  native('setBrightness', null, want);
 }
 
 export function wake() {
@@ -55,6 +72,7 @@ export function wake() {
   build().box.hidden = true;
   document.body.classList.remove('aod-on');
   native('setBrightness', null, -1);
+  changed(false);
   return true;
 }
 
@@ -82,6 +100,7 @@ export function update(now) {
       h('strong', five === undefined ? '—' : `${Math.round(five)}%`), h('small', '5 h'),
       h('strong', week === undefined ? '—' : `${Math.round(week)}%`), h('small', 'week'))));
   }
+  dim();
   const first = pref('aodTodo') ? openTodos()[0] : null;
   p.next.hidden = !first;
   if (first) p.next.textContent = (first.due ? dueLabel(first.due, now).text + ' · ' : '') + first.text;
@@ -92,14 +111,15 @@ export function update(now) {
   p.alert.textContent = line;
   p.alert.hidden = !line;
 
-  if (Date.now() - shiftAt > 60_000) {
-    shiftAt = Date.now();
+  const minute = Math.floor(Date.now() / 60_000);
+  if (minute !== shifted) {
+    shifted = minute;
     const step = () => Math.round((Math.random() * 2 - 1) * 14);
     p.stage.style.transform = `translate(${step()}px, ${step()}px)`;
   }
 }
 
-/** Once a second: starts after the idle time and on the night schedule, and ends with the night. */
+/** On every tick while the clock is not up, and once a minute while it is: starts after the idle time and on the night schedule, and ends with the night. */
 export function schedule(now, busy) {
   const night = pref('aodNight') && inNight(now, pref('aodNightStart'), pref('aodNightEnd'));
   if (on) {
@@ -110,5 +130,9 @@ export function schedule(now, busy) {
   const quiet = Date.now() - lastTouch;
   // in the night window a tap keeps the panel awake for a minute, then the clock comes back
   if (night && quiet > 60_000 && Date.now() - closedAt > 60_000) enter('night');
-  else if (pref('aodIdleSec') > 0 && quiet > pref('aodIdleSec') * 1000) enter('idle');
+  else {
+    // "Never" stays never, also on battery
+    const idle = onBattery() ? Math.min(pref('aodIdleSec'), BATTERY_IDLE_SEC) : pref('aodIdleSec');
+    if (idle > 0 && quiet > idle * 1000) enter('idle');
+  }
 }

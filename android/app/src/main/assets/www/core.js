@@ -7,7 +7,7 @@ export const PANEL_HEADERS = { 'X-PhoneBox-Panel': '1' };
 // window.Android is in every frame, so each call carries the key that only the panel's own page receives.
 const NATIVE = ['battery', 'buzz', 'haptic', 'is24Hour', 'connectionSettings', 'setBrightness', 'setHomeScreen', 'setCallScreen',
   'setOrientation', 'setPinned', 'setVolumeKeys', 'setStandby', 'setHostLocked', 'version', 'canListen', 'listen',
-  'stopListening', 'cancelListening', 'systemTheme', 'weatherLocation'];
+  'stopListening', 'cancelListening', 'systemTheme', 'weatherLocation', 'setQuietStream', 'setOnBattery', 'setAttention'];
 export const bridge = typeof window.Android === 'undefined' ? null : Object.fromEntries(NATIVE
   .filter((m) => typeof window.Android[m] === 'function')
   .map((m) => [m, (...args) => window.Android[m](window.__phoneboxKey || '', ...args)]));
