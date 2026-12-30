@@ -1,7 +1,6 @@
 // One Claude Code session: its messages and steps in order, what runs now and what commands printed. It asks the computer
 // only while it is on screen, and keeps the chat in memory only: closing it forgets everything.
-import { api, h, icon, haptic, query } from './core.js';
-import { S } from './state.js';
+import { api, h, icon, haptic, query, pad, toast } from './core.js';
 
 let shown = null; // { id, title, sub }
 let chat = null; // the last answer, with the items it brought
@@ -46,11 +45,14 @@ function build() {
   } }, list);
   const now = h('p.talk-now', { role: 'status' });
   const jump = h('button.btn.talk-jump', { hidden: true, onclick: () => { follow = true; toEnd(); } }, icon('down'), 'Latest');
-  els = { list, scroll, now, jump, state: h('span.talk-state') };
+  const text = h('input', { type: 'text', maxlength: '2000', autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Next instruction', 'aria-label': 'Next instruction' });
+  const send = h('button.btn.primary', { type: 'submit' }, 'Queue');
+  const form = h('form.talk-form', { onsubmit: (e) => { e.preventDefault(); instruct(); } }, text, send);
+  els = { list, scroll, now, jump, state: h('span.talk-state'), text, send, form, queue: h('ul.talk-queue', { 'aria-label': 'Your instructions' }), hint: h('p.talk-hint') };
   box().replaceChildren(h('div.talk-page', { role: 'dialog', 'aria-modal': 'true', 'aria-label': shown.title },
     h('header', h('button.btn.round', { onclick: () => { haptic(); closeSession(); }, 'aria-label': 'Back' }, icon('back')),
       h('div.talk-title', h('h2', shown.title), h('p', shown.sub)), els.state),
-    h('div.talk-main', scroll, jump), now));
+    h('div.talk-main', scroll, jump), now, els.queue, form, els.hint));
 }
 
 const atEnd = () => els.scroll.scrollHeight - els.scroll.clientHeight - els.scroll.scrollTop < 40;
@@ -76,6 +78,72 @@ export async function loadSession() {
     if (shown && shown.id !== id) loadSession();
   }
   paint();
+}
+
+// ------------------------------------------------------------------ an instruction for the end of the turn
+const REFUSED = {
+  off: 'Sending instructions is off on the computer.',
+  hook: 'The Claude Code hook isn’t installed for this account.',
+  idle: 'Not sent: the session is idle now.',
+  ended: 'Not sent: the session has ended.',
+  full: 'Not sent: five instructions are waiting already.',
+};
+
+let sending = false;
+async function instruct() {
+  const text = els.text.value.trim();
+  if (!text || sending) return;
+  const q = query({ id: shown.id, text });
+  // it travels in the address, which has room for this much
+  if (q.length > 14_000) { toast('Too long to send from here. Shorten it.', { bad: true }); return; }
+  const field = els.text;
+  sending = true;
+  haptic();
+  try {
+    await api('/alfred/instruction?' + q, { method: 'POST' });
+    if (field.value.trim() === text) field.value = '';
+  } catch (e) {
+    // what was typed stays in the field
+    toast(REFUSED[e.body?.error] || (e.status === 409 ? 'It could not be sent.' : 'Not sent: the computer is not reachable.'), { bad: true });
+  } finally { sending = false; }
+  loadSession();
+}
+
+async function takeBack(item) {
+  haptic();
+  try { await api('/alfred/instruction?' + query({ id: shown.id, cancel: item.id }), { method: 'POST' }); }
+  catch (e) { toast(e.status === 409 ? 'Too late: it already went out.' : 'The computer is not reachable.', { bad: true }); }
+  loadSession();
+}
+
+const clock = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+/** What became of one: only "Delivered" means Claude Code has it. */
+function standing(item, blocked) {
+  if (item.state === 'delivered') return `Delivered ${clock(item.doneAt)}`;
+  if (item.state === 'expired') return 'Not delivered: it waited 12 hours';
+  if (!chat.found) return 'Not delivered: the session ended';
+  if (item.state === 'sending') return 'Handing over…';
+  return blocked === 'idle' ? 'Only queued: the turn was stopped, so it waits for the end of the next one' : 'Only queued: goes in when this turn ends';
+}
+
+function paintInstructions() {
+  const { on = false, blocked = null, items = [] } = chat?.instructions || {};
+  const signature = JSON.stringify([items, blocked, chat?.found]);
+  if (els.queue.dataset.of !== signature) {
+    els.queue.dataset.of = signature;
+    els.queue.replaceChildren(...items.slice(-3).map((item) => h('li', { 'data-state': item.state },
+      h('span.talk-text', item.text), h('span.talk-standing', standing(item, blocked)),
+      item.state === 'queued' ? h('button.btn.quiet', { onclick: () => takeBack(item), 'aria-label': `Cancel: ${item.text}` }, 'Cancel') : null)));
+  }
+  els.queue.hidden = !items.length;
+  els.form.hidden = !chat?.found || !on || blocked === 'hook';
+  els.text.disabled = els.send.disabled = !!blocked;
+  els.hint.textContent = !chat?.found ? ''
+    : !on ? 'To send instructions from here, turn on “Send instructions from the phone” in Advanced settings on the computer.'
+    : blocked === 'hook' ? 'Nothing can be sent: the Claude Code hook isn’t installed for this account. Install it in Advanced settings on the computer.'
+    : blocked === 'idle' ? 'This session is idle. Alfred can only pass something on when a turn ends, so continue it in the terminal.' : '';
+  els.hint.hidden = !els.hint.textContent;
 }
 
 const STATES = { waiting: 'Needs you', busy: 'Working', shell: 'In shell', idle: 'Idle' };
@@ -146,6 +214,7 @@ function paint() {
   els.state.textContent = chat?.found ? STATES[chat.status] || chat.status : '';
   els.state.dataset.status = chat?.found ? chat.status : '';
 
+  paintInstructions();
   if (follow) toEnd();
   else if (anchor?.isConnected) els.scroll.scrollTop += anchor.getBoundingClientRect().top - was;
   els.jump.hidden = follow || atEnd();

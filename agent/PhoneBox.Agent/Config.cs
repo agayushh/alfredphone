@@ -1086,6 +1086,11 @@ public sealed class ClaudeConfig
     /// next instruction (through the Stop hook). It lets the phone tell Claude what to do, so it stays off until you
     /// turn it on, and the session waits for the card until it is answered or its time runs out.</summary>
     public bool ReplyOnStop { get; set; }
+    /// <summary>Send an instruction to a running Claude Code session from Alfred's session screen. It waits on this computer
+    /// and goes in when the current turn ends (through the Stop hook). It lets the paired phone tell Claude what to do, so it
+    /// stays off until you turn it on.</summary>
+    [JsonConverter(typeof(OptInBoolJsonConverter))]
+    public bool Instructions { get; set; }
     /// <summary>Answer Claude Code's questions (AskUserQuestion) on the phone: up to four at once, each with one or several
     /// choices. The picks go back to Claude Code. A question of an unknown shape stays a text card, answered on the
     /// computer. Off until you turn it on.</summary>

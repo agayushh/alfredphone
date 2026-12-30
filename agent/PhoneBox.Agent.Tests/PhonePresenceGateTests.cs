@@ -45,6 +45,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
     }
 
     private readonly PushStore _events;
+    private readonly SessionInstructions _instructions = new();
     private readonly ApprovalStore _approvals;
 
     public async Task InitializeAsync()
@@ -86,6 +87,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         app.Use(gate.InvokeAsync);
         app.MapGet("/api/state", (HttpContext ctx) => Results.Json(new { phone = RequestGate.FromPhone(ctx) }));
         ApprovalApi.Map(app, gate);
+        AlfredRemoteApi.Map(app, _instructions, _approvals, _store.Get, _ => new(null, null, null));
         AlfredRemoteApi.MapAlerts(app, gate, app.Lifetime.ApplicationStopping);
         await app.StartAsync();
         return app;
@@ -132,6 +134,26 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         req.Headers.Add("X-PhoneBox-App", "9.9.9");
         req.Headers.Add("X-PhoneBox-Device", Device());
         return await _http!.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    [Theory]
+    [InlineData("local", HttpStatusCode.Forbidden)]
+    [InlineData("usb", HttpStatusCode.Conflict)] // let in, and told that the switch is off
+    [InlineData("wifi", HttpStatusCode.Conflict)]
+    public async Task OnlyThePairedPhoneSendsAnInstruction(string via, HttpStatusCode expected)
+    {
+        var (url, key) = via switch
+        {
+            "local" => ($"http://127.0.0.1:{_local}", null),
+            "usb" => ($"https://127.0.0.1:{_usbPort}", UsbKey),
+            _ => ($"https://127.0.0.1:{_wifi}", WifiKey),
+        };
+        using var req = new HttpRequestMessage(HttpMethod.Post, url + AlfredRemoteApi.InstructionPath + "?id=claude:0a1b2c3d&text=hi");
+        if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        req.Headers.Add("X-PhoneBox-Panel", "1");
+        req.Headers.Add("X-PhoneBox-Device", Device());
+        using var res = await _http!.SendAsync(req);
+        Assert.Equal(expected, res.StatusCode);
     }
 
     private static async Task<System.Text.Json.JsonElement> NextPrompts(StreamReader reader, CancellationToken ct)
