@@ -1070,6 +1070,10 @@ public sealed class ClaudeConfig
     /// <summary>Let the phone open a Claude Code session's recent messages and steps, read from its chat file on this
     /// computer. They are your prompts and Claude's replies, so this stays off until you turn it on.</summary>
     public bool ShareConversation { get; set; }
+    /// <summary>With <see cref="ShareConversation"/> on, Alfred's session screen also shows each command line and the end of
+    /// what it printed. Output can hold keys and customer data, so this stays off until you turn it on.</summary>
+    [JsonConverter(typeof(OptInBoolJsonConverter))]
+    public bool ShareResults { get; set; }
     /// <summary>Only use the phone when the PC has been idle for a minute (you are away from the keyboard).</summary>
     public bool OnlyWhenAway { get; set; }
     /// <summary>Keep a Claude Code permission prompt or question waiting until its time runs out even while no phone is
