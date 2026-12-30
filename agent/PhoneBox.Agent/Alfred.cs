@@ -10,20 +10,21 @@ namespace PhoneBox.Agent;
 public sealed record AlfredTodo(string Id, string Text, bool Done, string? Due, long CreatedAt, long? DoneAt);
 
 /// <summary>
-/// The Alfred panel's own state: the to-do list and the panel's look preferences, in <c>alfred.json</c> in the config
+/// The Alfred panel's own state: the to-do list, the panel's look preferences and the cloud sessions added by link, in <c>alfred.json</c> in the config
 /// folder (owner only, written atomically). A file that cannot be parsed is moved aside and a new one started; a bad
 /// entry in a good file is left out.
 /// </summary>
 public sealed class AlfredStore
 {
     public const string FileName = "alfred.json";
-    internal const int MaxTodos = 500, MaxText = 500;
+    internal const int MaxTodos = 500, MaxText = 500, MaxCloud = 20;
     private const long MaxFileBytes = 4 * 1024 * 1024;
 
     private readonly Lock _lock = new();
     private readonly string _path;
     private readonly ILogger? _log;
     private List<AlfredTodo> _todos = [];
+    private List<CloudSession> _cloud = [];
     private readonly Dictionary<string, object> _prefs = new(StringComparer.Ordinal);
     // the last Remove or Clear done, for Undo: each line with the place it had
     private List<(int At, AlfredTodo Todo)> _removed = [];
@@ -40,6 +41,7 @@ public sealed class AlfredStore
 
     public IReadOnlyList<AlfredTodo> Todos { get { lock (_lock) return _todos.ToArray(); } }
     public IReadOnlyDictionary<string, object> Prefs { get { lock (_lock) return new Dictionary<string, object>(_prefs, StringComparer.Ordinal); } }
+    public IReadOnlyList<CloudSession> Cloud { get { lock (_lock) return _cloud.ToArray(); } }
     public bool CanUndo { get { lock (_lock) return _removed.Count > 0; } }
     public string? Pref(string key) { lock (_lock) return _prefs.TryGetValue(key, out var v) ? v as string : null; }
 
@@ -62,6 +64,16 @@ public sealed class AlfredStore
                     ReadLong(o, "createdAt") ?? 0, ReadLong(o, "doneAt")));
                 if (_todos.Count >= MaxTodos) break;
             }
+            foreach (var node in root["cloud"] as JsonArray ?? [])
+            {
+                // checked as when it was typed: what is stored goes into a link and a question to GitHub
+                if (node is not JsonObject o || CloudSessions.SessionId(ReadString(o, "id")) is not { } id || _cloud.Any(c => c.Id == id)
+                    || CleanText(ReadString(o, "label")) is not { } label) continue;
+                var repo = ReadString(o, "repo");
+                var work = CloudSessions.Work(repo is null ? "" : ReadLong(o, "pr") is { } pr ? $"{repo}#{pr}" : $"{repo} {ReadString(o, "branch")}");
+                _cloud.Add(new(id, label, work?.Repo, work?.Branch, work?.Pr));
+                if (_cloud.Count >= MaxCloud) break;
+            }
             foreach (var (key, value) in root["prefs"] as JsonObject ?? [])
             {
                 if (value is not JsonValue v) continue;
@@ -70,7 +82,7 @@ public sealed class AlfredStore
                 if (raw is not null && AlfredPrefs.TryParse(key, raw, out var parsed)) _prefs[key] = parsed!;
             }
         }
-        catch (JsonException) { _todos = []; _prefs.Clear(); SetAside(); }
+        catch (JsonException) { _todos = []; _cloud = []; _prefs.Clear(); SetAside(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             // not readable now: nothing is saved over it
@@ -111,7 +123,7 @@ public sealed class AlfredStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var json = JsonSerializer.Serialize(new { todos = _todos, prefs = _prefs }, new JsonSerializerOptions
+            var json = JsonSerializer.Serialize(new { todos = _todos, cloud = _cloud, prefs = _prefs }, new JsonSerializerOptions
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true,
             });
@@ -132,11 +144,13 @@ public sealed class AlfredStore
         lock (_lock)
         {
             var todos = _todos.ToList();
+            var cloud = _cloud.ToList();
             var prefs = new Dictionary<string, object>(_prefs);
             var removed = _removed.ToList();
             if (!change()) return false;
             if (Save()) return true;
             _todos = todos;
+            _cloud = cloud;
             _removed = removed;
             _prefs.Clear();
             foreach (var (k, v) in prefs) _prefs[k] = v;
@@ -198,6 +212,18 @@ public sealed class AlfredStore
         _removed = [];
         return true;
     });
+
+    /// <summary>Adds a cloud session, or replaces the one with its id in place; false when there are <see cref="MaxCloud"/>.</summary>
+    public bool AddCloud(CloudSession session) => Change(() =>
+    {
+        var i = _cloud.FindIndex(c => c.Id == session.Id);
+        if (i >= 0) _cloud[i] = session;
+        else if (_cloud.Count >= MaxCloud) return false;
+        else _cloud.Add(session);
+        return true;
+    });
+
+    public bool RemoveCloud(string? id) => Change(() => _cloud.RemoveAll(c => c.Id == id) > 0);
 
     public bool SetPref(string? key, string? value)
     {

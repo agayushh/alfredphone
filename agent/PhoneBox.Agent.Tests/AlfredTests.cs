@@ -363,6 +363,7 @@ public sealed class AlfredAccessTests
     [InlineData("/api/alfred/session")]
     [InlineData("/api/alfred/alerts")]
     [InlineData("/api/alfred/instruction")]
+    [InlineData("/api/alfred/cloud")]
     public void ItsPathsArePhoneOnly(string path)
     {
         Assert.True(Lan.AllowedOverLan(path));
@@ -534,6 +535,7 @@ public sealed class AlfredApiTests : IAsyncLifetime
         AlfredApi.Map(app, _local, store, new AlfredAssistant(store) { FindCli = () => null }, config.Get, () => [],
             () => ([], new Dictionary<string, string>()), () => null, () => ["WAITING-PHONE"], () => _watched++, CancellationToken.None,
             new AlfredBattery(() => new PcBatteryReading(60, "plugged", null)));
+        CloudSessions.Map(app, _local, new CloudSessions(store, (_, _) => throw new IOException("no gh")), CancellationToken.None);
         await app.StartAsync();
         return app;
     }
@@ -580,6 +582,18 @@ public sealed class AlfredApiTests : IAsyncLifetime
         Assert.DoesNotContain("WAITING-PHONE", body);
         Assert.Contains("\"local\":false", body);
         Assert.Equal(1, _watched);
+    }
+
+    [Fact]
+    public async Task ThePhoneAddsACloudSessionAndAForeignPageCannot()
+    {
+        const string add = "/api/alfred/cloud?op=add&link=https%3A%2F%2Fclaude.ai%2Fcode%2Fsession_01AbCdEf&label=Nightly";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Post, "local", add, panelHeader: false)).Status);
+        var (status, body) = await Send(HttpMethod.Post, "wifi", add, panelHeader: false);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("session_01AbCdEf", body);
+        Assert.Contains("Nightly", (await Send(HttpMethod.Get, "usb", "/api/alfred/cloud")).Body);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "usb", "/api/alfred/cloud?op=add&link=https%3A%2F%2Fexample.com%2Fsession_01AbCdEf")).Status);
     }
 
     [Fact]

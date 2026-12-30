@@ -17,6 +17,7 @@ export const S = {
   data: store.get('data', null), // the last GET /api/alfred
   prefs: store.get('prefs', {}),
   config: store.get('config', null), // GET /api/config: shortcuts, weather place, shell settings
+  cloud: null, // GET /api/alfred/cloud: the cloud sessions added by link
   online: null,
   phone: null, // the phone's battery: {level, plugged, charging}
   batteryAt: 0, // when the computer's last came with S.data

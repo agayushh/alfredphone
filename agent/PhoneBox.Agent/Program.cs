@@ -496,6 +496,7 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
         services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
         new AlfredBattery(SystemMonitor.ReadPcBattery));
+    CloudSessions.Map(app, Port, new CloudSessions(alfred, gitHubMonitor.Api), services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
     AlfredRemoteApi.Map(app, services.GetRequiredService<SessionInstructions>(), services.GetRequiredService<ApprovalStore>(), configStore.Get, id =>
     {
         // as /api/work/conversation: a stopped WSL distro is not read, a session of an extra folder is read from there
