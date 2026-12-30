@@ -52,14 +52,15 @@ export function allSessions() {
     .concat((S.data?.other || []).map((s) => ({ ...s, account: s.tool }))).sort(byStatus);
 }
 
-function sessionRow(s, showAccount) {
-  return h('li.session', { 'data-status': s.status },
-    h('span.dot', { 'aria-hidden': 'true' }),
+/** A Claude Code session opens its screen; other agents' sessions have none. */
+function sessionRow(s, showAccount, open) {
+  const cells = [h('span.dot', { 'aria-hidden': 'true' }),
     h('span.session-main',
       h('span.session-title', sessionName(s)),
       h('span.session-sub', [showAccount ? s.account : null, s.title || showAccount ? s.project : null,
         s.status === 'waiting' && s.waitingFor ? s.waitingFor : s.status === 'busy' ? s.activity : null].filter(Boolean).join(' · '))),
-    h('span.session-state', statusWord(s), h('small', s.since ? ago(s.since).replace(' ago', '') : '')));
+    h('span.session-state', statusWord(s), h('small', s.since ? ago(s.since).replace(' ago', '') : ''))];
+  return h('li.session', { 'data-status': s.status }, s.tool === 'claude' ? h('button.session-open', { onclick: () => open(s) }, cells) : cells);
 }
 
 export function githubLine() {
@@ -154,11 +155,11 @@ function homeView(go, actions) {
       const live = allSessions();
       const needs = live.filter((s) => s.status === 'waiting'), working = live.filter((s) => s.status === 'busy');
       const show = (needs.length ? needs : working).slice(0, 2);
-      fill(attention, [needs.length, working.length, live.length, show.map((s) => [sessionName(s), s.status, s.waitingFor, s.account, s.activity])], () => [
+      fill(attention, [needs.length, working.length, live.length, show.map((s) => [s.id, sessionName(s), s.status, s.waitingFor, s.account, s.activity])], () => [
         h('button.block-title', { onclick: () => go('claude') },
           needs.length ? h('span.hot', `${needs.length} ${needs.length === 1 ? 'session needs' : 'sessions need'} you`)
             : h('span', working.length ? `${working.length} working` : live.length ? 'All sessions idle' : 'No sessions running')),
-        show.length ? h('ul.sessions', show.map((s) => sessionRow(s, true))) : null]);
+        show.length ? h('ul.sessions', show.map((s) => sessionRow(s, true, actions.openSession))) : null]);
 
       const open = openTodos();
       // as many lines as fit under what else is showing, without scrolling
@@ -179,7 +180,7 @@ function homeView(go, actions) {
 }
 
 // ------------------------------------------------------------------ Claude
-function claudeView() {
+function claudeView(actions) {
   const el = h('div.view.view-claude');
   return {
     el,
@@ -201,7 +202,7 @@ function claudeView() {
               : h('p.account-note', quotaNote(a.error) || 'No usage reading yet'),
             more.length ? h('ul.more-limits', more.map((l) => h('li', h('span', l.label), meter(l.percent), h('span', `${Math.round(l.percent)}%`)))) : null,
             a.limits.length && (a.error || a.stale) ? h('p.account-note', a.updatedAt ? `${a.error ? quotaNote(a.error) + ' ' : ''}Last read ${ago(a.updatedAt)}.` : quotaNote(a.error)) : null,
-            a.sessions.length ? h('ul.sessions', [...a.sessions].sort(byStatus).map((s) => sessionRow(s, false)))
+            a.sessions.length ? h('ul.sessions', [...a.sessions].sort(byStatus).map((s) => sessionRow({ ...s, account: a.label }, false, actions.openSession)))
               : h('p.empty', 'No sessions running'));
         });
         if (other.length) columns.push(h('section.account.account-other', h('header', h('h2', 'Other agents')),
@@ -381,5 +382,5 @@ function focusView() {
 }
 
 export function createViews(go, actions) {
-  return { home: homeView(go, actions), claude: claudeView(), todo: todoView(go, actions), control: controlView(), focus: focusView() };
+  return { home: homeView(go, actions), claude: claudeView(actions), todo: todoView(go, actions), control: controlView(), focus: focusView() };
 }

@@ -56,6 +56,18 @@ export function freshState(now = Date.now()) {
       ],
       myPrs: [{ repo: 'acme/infra', number: 55, title: 'Pin the build image', author: 'dev', ci: 'FAILURE' }] },
     chat: [],
+    // the session screen, by session id: what GET /api/alfred/session answers
+    talks: {
+      s2: { found: true, enabled: true, results: true, status: 'busy', activity: 'testing', waitingFor: null, version: 'v1', items: [
+        { id: 'm1', kind: 'user', at: now - 720_000, text: 'Add rate limiting to the public API. Keep the limits in config.' },
+        { id: 'm2', kind: 'assistant', at: now - 700_000, text: 'I’ll start with the middleware and its tests.' },
+        { id: 'm3', kind: 'step', at: now - 690_000, tool: 'Read', detail: 'server.ts', running: false },
+        { id: 'm4', kind: 'step', at: now - 600_000, tool: 'Bash', detail: 'npm', running: false,
+          result: { command: 'npm test -- rate-limit', output: 'rate limit\n  ✓ allows 100 requests a minute\n  ✗ answers 429 after that\n1 passed, 1 failed', cut: false, failed: true } },
+        { id: 'm5', kind: 'assistant', at: now - 500_000, text: 'The counter is reset too early. Fixing that now.' },
+        { id: 'm6', kind: 'step', at: now - 20_000, tool: 'Bash', detail: 'npm', running: true },
+      ] },
+    },
     busy: false,
     media: { title: 'Weightless', artist: 'Marconi Union', playing: true },
     volume: { volume: 46, muted: false, canControl: true },
@@ -119,6 +131,12 @@ export async function startMock(port = 0) {
     if (path === '/alfred') {
       return send({ todos: S.todos, canUndo: S.removed.length > 0, prefs: S.prefs, accounts: S.accounts, other: [], github: S.github, battery: S.battery, chat: S.chat,
         assistant: { busy: S.busy, available: true, account: 'claude@Personal' }, local: S.local, pendingUsb: S.local ? S.pendingUsb : null });
+    }
+    if (path === '/alfred/session') {
+      const talk = S.talks[q.id];
+      if (!talk) return send({ found: false });
+      const unchanged = q.have === talk.version;
+      return send({ ...talk, unchanged, items: unchanged || !talk.enabled ? null : talk.items });
     }
     if (path === '/alfred/todo') {
       const t = S.todos.find((x) => x.id === q.id);

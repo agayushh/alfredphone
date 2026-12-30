@@ -360,7 +360,8 @@ public sealed class AlfredAccessTests
     [InlineData("/api/alfred/todo")]
     [InlineData("/api/alfred/prefs")]
     [InlineData("/api/alfred/ask")]
-    public void TheFourPathsArePhoneOnly(string path)
+    [InlineData("/api/alfred/session")]
+    public void ItsPathsArePhoneOnly(string path)
     {
         Assert.True(Lan.AllowedOverLan(path));
         Assert.True(UsbLink.Allowed("POST", path));
@@ -372,6 +373,7 @@ public sealed class AlfredAccessTests
     [InlineData("/api/alfred/other")]
     [InlineData("/api/alfred/todo/x")]
     [InlineData("/api/alfredx")]
+    [InlineData("/api/alfred/session/x")]
     [InlineData("/api/settings/usb-trust")]
     [InlineData("/advanced")]
     public void NothingElseIsAdded(string path) => Assert.False(Lan.AllowedOverLan(path));
