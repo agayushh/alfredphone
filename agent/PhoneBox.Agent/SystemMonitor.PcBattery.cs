@@ -12,6 +12,12 @@ public sealed partial class SystemMonitor
     private PcBatteryReading? PcBatteryIfShown()
     {
         if (config is null || !PcBatteryWanted(config.Get())) return null;
+        return ReadPcBattery();
+    }
+
+    /// <summary>The computer's battery as the system gives it now; null without one.</summary>
+    internal static PcBatteryReading? ReadPcBattery()
+    {
         if (OperatingSystem.IsWindows()) return ReadWindowsPcBattery();
 #if !WINDOWS
         if (OperatingSystem.IsMacOS()) return MacPowerSource.Read();
