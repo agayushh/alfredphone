@@ -7,6 +7,7 @@ import { createClock, longDate } from './clock.js';
 import { freshWeather } from './weather.js';
 import { T, left, running, start, pause, reset, minutesFor } from './focus.js';
 import { batteries, paintBatteries } from './battery.js';
+import { cloudColumn } from './cloud.js';
 
 /** The agent's quota error for a person: a network failure is one short sentence, not the exception's text. */
 const quotaNote = (e) => !e ? '' : /timeout|canceled|cancelled|could not connect|name or service|network|connection/i.test(e)
@@ -187,7 +188,7 @@ function claudeView(actions) {
     update() {
       const list = accounts(), other = S.data?.other || [];
       // reset countdowns move once a minute
-      fill(el, [list, other, Math.floor(Date.now() / 60000)], () => {
+      fill(el, [list, other, S.cloud, Math.floor(Date.now() / 60000)], () => {
         if (!list.length) return h('p.empty', 'Claude accounts appear once the computer answers.');
         const columns = list.map((a) => {
           const main = [fiveHour(a), weekly(a)].filter(Boolean);
@@ -207,6 +208,7 @@ function claudeView(actions) {
         });
         if (other.length) columns.push(h('section.account.account-other', h('header', h('h2', 'Other agents')),
           h('ul.sessions', [...other].sort(byStatus).map((s) => sessionRow({ ...s, account: s.tool }, true)))));
+        columns.push(cloudColumn(actions.openSheet));
         return columns;
       });
     },

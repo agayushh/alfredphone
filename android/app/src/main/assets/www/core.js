@@ -7,7 +7,8 @@ export const PANEL_HEADERS = { 'X-PhoneBox-Panel': '1' };
 // window.Android is in every frame, so each call carries the key that only the panel's own page receives.
 const NATIVE = ['battery', 'buzz', 'haptic', 'is24Hour', 'connectionSettings', 'setBrightness', 'setHomeScreen', 'setCallScreen',
   'setOrientation', 'setPinned', 'setVolumeKeys', 'setStandby', 'setHostLocked', 'version', 'canListen', 'listen',
-  'stopListening', 'cancelListening', 'systemTheme', 'weatherLocation', 'setQuietStream', 'setOnBattery', 'setAttention', 'promptAlerts', 'setPromptAlerts'];
+  'stopListening', 'cancelListening', 'systemTheme', 'weatherLocation', 'setQuietStream', 'setOnBattery', 'setAttention', 'promptAlerts', 'setPromptAlerts',
+  'openCloudSession', 'openGitHubPullRequest'];
 export const bridge = typeof window.Android === 'undefined' ? null : Object.fromEntries(NATIVE
   .filter((m) => typeof window.Android[m] === 'function')
   .map((m) => [m, (...args) => window.Android[m](window.__phoneboxKey || '', ...args)]));
@@ -137,7 +138,7 @@ export function dueLabel(due, now = new Date()) {
 let toastTimer = null;
 export function toast(text, { bad = false, action = null, label = '', ms = 3500 } = {}) {
   const box = document.getElementById('toast');
-  box.replaceChildren(h('span', text), action ? h('button.toast-action', { onclick: () => { box.hidden = true; action(); } }, label) : null);
+  box.replaceChildren(h('span', text), ...(action ? [h('button.toast-action', { onclick: () => { box.hidden = true; action(); } }, label)] : []));
   box.classList.toggle('bad', bad);
   box.hidden = false;
   clearTimeout(toastTimer);

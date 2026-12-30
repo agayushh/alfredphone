@@ -168,7 +168,10 @@ input[type=text], input[type=date], input[type=time] { min-height: var(--row); m
 .view-claude { display: flex; gap: 28px; overflow-x: auto; }
 .account { flex: 1 0 260px; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: none; }
 .account + .account { border-left: 1px solid var(--line); padding-left: 28px; }
-.account-other { flex: .7 0 220px; }
+.account-other { flex: .7 0 220px; } .account-cloud { flex: .7 0 200px; }
+.cloud { display: flex; align-items: center; gap: 8px; min-height: var(--row); } .cloud .btn { padding: 0 12px; min-height: 44px; }
+.cloud-page { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
+.cloud-page form { display: flex; flex-direction: column; gap: 8px; } .cloud-more { display: flex; gap: 8px; } .cloud-more input { flex: 1; }
 .account header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .plan { color: var(--muted); font-size: 14px; }
 .limits { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; flex: none; }
@@ -403,3 +406,4 @@ li.empty { padding: 16px 4px; }
 .home-batteries { display: flex; align-items: center; gap: 12px; margin-left: 8px; color: var(--muted); font-size: 14px; }
 .view-home.flip .home-batteries, .view-home.no-lead .home-batteries { display: none; }
 .aod-battery[hidden], .home-batteries[hidden] { display: none; }
+.cloud .session-title, .cloud .session-sub { white-space: normal; overflow-wrap: anywhere; }

@@ -9,6 +9,7 @@ import { openSession, closeSession, sessionOpen, loadSession } from './session.j
 import { openCustomise, closeCustomise, customiseOpen } from './customise.js';
 import * as aod from './aod.js';
 import { loadWeather } from './weather.js';
+import { loadCloud } from './cloud.js';
 import { T, running, left, start, tickTimer } from './focus.js';
 import { takePhonePower, readPhonePower, onBattery } from './battery.js';
 
@@ -50,6 +51,7 @@ function go(name) {
   }
   views[name].update();
   if (name === 'control') { loadMedia(); loadConfig(); }
+  if (name === 'claude') loadCloud();
 }
 
 function step(by) {
@@ -299,6 +301,7 @@ function fetchDue() {
   // the chat is read only while its screen is in sight
   if (sessionOpen() && !dark && due('session', 2500)) loadSession();
   if (view === 'control' && !dark && due('media', 3000)) loadMedia();
+  if (view === 'claude' && !dark && due('cloud', 60_000)) loadCloud();
   if (due('report', dark ? 300_000 : 30_000)) reportBattery();
   if (due('config', dark ? 600_000 : 60_000)) loadConfig();
   if (due('weather', dark ? 900_000 : 60_000)) loadWeather();

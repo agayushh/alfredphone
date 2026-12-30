@@ -2427,6 +2427,13 @@ class MainActivity : Activity(), SensorEventListener {
             return launchPanelLink(intent)
         }
 
+        /** A cloud session's own page, in the Claude app or the browser. As above, only the id comes from the page. */
+        @JavascriptInterface
+        fun openCloudSession(key: String, id: String): Boolean {
+            if (!ok(key) || !Regex("session_[A-Za-z0-9]{6,64}").matches(id)) return false
+            return launchPanelLink(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://claude.ai/code/$id")).addCategory(Intent.CATEGORY_BROWSABLE))
+        }
+
         @JavascriptInterface
         fun openYouTubeVideo(key: String, videoId: String): Boolean {
             if (!ok(key) || !Regex("[A-Za-z0-9_-]{11}").matches(videoId)) return false
