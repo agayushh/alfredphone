@@ -110,6 +110,10 @@ public sealed class AlfredStoreTests : IDisposable
     [InlineData("homeSections", "clock,<script>", false)]
     [InlineData("accountDefaultLabel", "Company", true)]
     [InlineData("accountDefaultLabel", "a label that is far too long", false)]
+    [InlineData("batteryOffMin", "0", true)]
+    [InlineData("batteryOffMin", "15", true)]
+    [InlineData("batteryOffMin", "-1", false)]
+    [InlineData("batteryOffMin", "121", false)]
     [InlineData("claude", "x", false)]
     [InlineData("__proto__", "x", false)]
     public void OnlyKnownPreferencesWithKnownValuesAreKept(string key, string value, bool accepted)

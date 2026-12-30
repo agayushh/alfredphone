@@ -20,6 +20,7 @@ export function freshState(now = Date.now()) {
     ran: [],
     asks: [],
     seq: 0,
+    hits: [],
     todos: [
       { id: 'a1', text: 'Review the payments migration', done: false, due: new Date(now).toLocaleDateString('sv'), createdAt: now - 5000, doneAt: null },
       { id: 'a2', text: 'Reply to Sam about the release notes', done: false, due: null, createdAt: now - 4000, doneAt: null },
@@ -111,6 +112,7 @@ export async function startMock(port = 0) {
     if (!req.headers['x-phonebox-panel']) return send({}, 403);
     const path = url.pathname.slice('/agent/api'.length);
     const q = Object.fromEntries(url.searchParams);
+    S.hits.push(path);
     if (req.method === 'POST') S.writes.push(path + url.search);
 
     if (path === '/alfred') {
