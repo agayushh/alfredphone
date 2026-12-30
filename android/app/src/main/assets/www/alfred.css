@@ -117,6 +117,7 @@ input[type=text], input[type=date], input[type=time] { min-height: var(--row); m
 
 /* ---------- sessions */
 .session { display: flex; align-items: center; gap: 10px; min-height: var(--row); }
+.session-open { flex: 1; min-width: 0; min-height: var(--row); display: flex; align-items: center; gap: 10px; text-align: left; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 2px var(--muted); }
 .session[data-status=busy] .dot { background: var(--ink); box-shadow: none; }
 .session[data-status=waiting] .dot { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); }
@@ -128,6 +129,34 @@ input[type=text], input[type=date], input[type=time] { min-height: var(--row); m
 .session-state small { font-weight: 400; }
 .session[data-status=waiting] .session-state { color: var(--accent); }
 .session[data-status=busy] .session-state { color: var(--ink); }
+
+/* ---------- one session */
+#session { background: var(--bg); }
+.talk-page { height: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
+.talk-page header { display: flex; align-items: center; gap: 12px; }
+.talk-title { flex: 1; min-width: 0; }
+.talk-title h2, .talk-title p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.talk-title h2 { font-size: 20px; }
+.talk-title p { color: var(--muted); font-size: 13px; }
+.talk-state { flex: none; font-size: 14px; font-weight: 600; color: var(--muted); }
+.talk-state[data-status=waiting] { color: var(--accent); } .talk-state[data-status=busy] { color: var(--ink); }
+.talk-main { position: relative; flex: 1; min-height: 0; }
+.talk-scroll { height: 100%; overflow-y: auto; overflow-anchor: none; user-select: text; }
+.talk { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.talk-message { max-width: 88%; }
+.talk-message p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.talk-message[data-from=you] { align-self: flex-end; background: var(--surface-2); border-radius: var(--r); padding: 8px 12px; }
+.talk-step > p { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.talk-step strong { font-weight: 600; } .talk-step em { font-style: normal; font-weight: 600; } .talk-step .failed { color: var(--bad); }
+.talk-step .dot { width: 8px; height: 8px; }
+.talk-step[data-running=true] > p { color: var(--ink); } .talk-step[data-running=true] .dot { background: var(--accent); box-shadow: none; }
+.talk-result { margin: 6px 0 0 16px; background: var(--surface); border-radius: var(--r); padding: 8px 12px; }
+.talk-result pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, 'Droid Sans Mono', monospace; }
+.talk-result .talk-command { font-weight: 700; margin-bottom: 4px; } .talk-command::before { content: '$ '; color: var(--muted); }
+.talk-result p { color: var(--muted); font-size: 13px; }
+.talk-result .btn { margin-top: 6px; min-height: 44px; font-size: 14px; }
+.talk-now { font-weight: 600; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.talk-jump { position: absolute; right: 8px; bottom: 8px; background: var(--ink); color: var(--bg); }
 
 /* ---------- Claude accounts */
 .view-claude { display: flex; gap: 28px; overflow-x: auto; }

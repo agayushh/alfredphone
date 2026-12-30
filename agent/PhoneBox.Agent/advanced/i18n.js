@@ -1241,6 +1241,7 @@
       's.kiosk.wakeOnUnlock': 'Wake and unlock: when PhoneBox opens over USB, step over a swipe-only lock screen (a PIN, pattern or password is never passed)',
       's.kiosk.lockPhoneWithShortcut': 'Sleep the phone with the Lock shortcut: also turn the phone screen off whenever the Lock shortcut is run (ADB required)',
       's.claude.shareConversation': 'Show the conversation on the phone (tap a Claude Code session to see its recent messages and steps; these are your prompts and Claude\'s replies, sent only to your phone)',
+      's.claude.shareResults': 'Also show commands and what they printed (the last 2,000 characters of each, in Alfred\'s session screen). Output can contain passwords or customer data. The phone shows it while the screen is open and does not store it.',
       's.claude.replyOnStop': 'Reply from the phone when Claude Code finishes a turn. A reply is an instruction Claude Code acts on, running tools under the permission mode of the session, as if you typed it in the terminal. The session waits until you answer, tap Done or the time runs out.',
       's.claude.answerQuestions': 'Answer Claude Code\'s questions on the phone: a question with one set of choices shows them as buttons, and your pick goes back to Claude Code. Other questions are answered on the PC.',
       's.claude.typedAnswers': 'Also type your own answer on the phone. A typed answer is text Claude Code acts on, running tools under the permission mode of the session, as if you typed it in the terminal.',

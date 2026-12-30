@@ -2,9 +2,10 @@
 import { api, h, icon, bridge, native, haptic, toast } from './core.js';
 import { S, pref, applyLook, onChange, emit, setPref } from './state.js';
 import { loadData, loadConfig, loadMedia, runShortcut, setOnline, applyShell } from './data.js';
-import { createViews, allSessions, openTodos, clockText } from './views.js';
+import { createViews, allSessions, openTodos, clockText, sessionName } from './views.js';
 import { loadApprovals, setApprovalWake, approvalOpen } from './approvals.js';
 import { openAssistant, closeAssistant, assistantOpen, setActionRunner, dictate, stopSpeech } from './assistant.js';
+import { openSession, closeSession, sessionOpen, loadSession } from './session.js';
 import { openCustomise, closeCustomise, customiseOpen } from './customise.js';
 import * as aod from './aod.js';
 import { loadWeather } from './weather.js';
@@ -34,6 +35,7 @@ const actions = {
   sleep: () => { haptic(); aod.enter('manual'); },
   customise: () => { haptic(); openCustomise(); },
   openSheet,
+  openSession: (s) => { haptic(); openSession(s, sessionName(s)); },
   dictate: (input) => dictate(input, null),
 };
 const views = createViews(go, actions);
@@ -112,7 +114,7 @@ setActionRunner((a) => {
   if (a.type === 'open_view') {
     if (a.view === 'aod') { closeAssistant(); aod.enter('manual'); }
     else if (a.view === 'customise') { closeAssistant(); openCustomise(); }
-    else { closeAssistant(); go(a.view); }
+    else { closeAssistant(); closeSession(); go(a.view); }
   } else if (a.type === 'start_focus') { start(a.minutes || Math.round(pref('focusMinutes'))); toast('Focus timer started'); }
   else if (a.type === 'set_look') {
     const value = a.value === 'true' ? true : a.value === 'false' ? false : a.key === 'aodBrightness' ? Number(a.value) : a.value;
@@ -219,12 +221,12 @@ document.addEventListener('visibilitychange', () => { soon(); poll(); });
 window.onAndroidBack = () => {
   if (approvalOpen()) return; // a permission request is answered, never dismissed
   if (aod.wake()) return;
-  if (closeAssistant() || closeCustomise() || closeSheet()) return;
+  if (closeAssistant() || closeCustomise() || closeSheet() || closeSession()) return;
   if (views[view].back?.()) return;
   go('home');
 };
 window.onAndroidKey = (key) => {
-  if (aod.wake() || approvalOpen() || assistantOpen() || customiseOpen()) return;
+  if (aod.wake() || approvalOpen() || assistantOpen() || customiseOpen() || sessionOpen()) return;
   step(key === 'next' ? 1 : -1);
 };
 window.onAndroidTheme = () => { applyLook(); };
@@ -294,6 +296,8 @@ function fetchDue() {
   const dark = aod.aodOn();
   if (due('data', dark ? 55_000 : 4000)) loadData();
   if (due('approvals', dark ? 55_000 : 5000) && S.online !== false) loadApprovals();
+  // the chat is read only while its screen is in sight
+  if (sessionOpen() && !dark && due('session', 2500)) loadSession();
   if (view === 'control' && !dark && due('media', 3000)) loadMedia();
   if (due('report', dark ? 300_000 : 30_000)) reportBattery();
   if (due('config', dark ? 600_000 : 60_000)) loadConfig();

@@ -494,6 +494,13 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
         services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
         new AlfredBattery(SystemMonitor.ReadPcBattery));
+    AlfredRemoteApi.Map(app, configStore.Get, id =>
+    {
+        // as /api/work/conversation: a stopped WSL distro is not read, a session of an extra folder is read from there
+        var home = sessionMonitor.ConversationHome(id, out var usable);
+        var (rows, claudeDir) = sessionMonitor.ConversationSource(id);
+        return new(usable || claudeDir is not null ? rows.FirstOrDefault(s => s.Id == id) : null, home, claudeDir);
+    });
 }
 app.MapPost("/api/opencode/chat", async (HttpContext ctx, ConfigStore cfg, SessionMonitor sessions, CancellationToken ct) =>
     await OpenCodeChat.ChatRoute(ctx, cfg, sessions.OpenCodeSource, ct));
