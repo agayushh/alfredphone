@@ -459,7 +459,8 @@ app.Use((ctx, next) =>
 var timings = new RequestTimings();
 app.Use(async (ctx, next) =>
 {
-    if (!ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/api/stream") || ctx.Request.Path == "/api/bridge/stream") { await next(ctx); return; }
+    if (!ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/api/stream") || ctx.Request.Path == "/api/bridge/stream"
+        || ctx.Request.Path == AlfredRemoteApi.AlertsPath) { await next(ctx); return; }
     var started = System.Diagnostics.Stopwatch.GetTimestamp();
     try { await next(ctx); }
     finally
@@ -2319,6 +2320,7 @@ app.MapDelete("/api/pi/hook", (ConfigStore cfg) => PiHook.ConfigureAll(false, Po
 app.MapGet("/api/approvals", (ApprovalStore a) =>
     Results.Json(new { items = a.Snapshot(), now = a.AgentNow() }));
 ApprovalApi.Map(app, gate); // decided from the phone's ports only
+AlfredRemoteApi.MapAlerts(app, gate, app.Lifetime.ApplicationStopping);
 // A DSH approval is offered on both the computer and the phone. When one side answers first, the bridge withdraws
 // the other side's card by id so it does not linger. Only DSH cards can be withdrawn this way.
 // Withdrawal stays available after the phone switch is turned off so a pending card can still be cleaned up.

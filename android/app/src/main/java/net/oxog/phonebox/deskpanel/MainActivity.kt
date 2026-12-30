@@ -1595,6 +1595,7 @@ class MainActivity : Activity(), SensorEventListener {
         if (!hasWeb) return
         resumed = true
         panelInFront = true
+        PromptAlertService.sync(applicationContext) // the panel shows the prompts itself now
         startGraphicsWatch()
         if (pinOnResume && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pinAgain()
         standbyHandler.removeCallbacks(headsetCheck) // the page has the link again (syncBluetoothMic)
@@ -1643,6 +1644,8 @@ class MainActivity : Activity(), SensorEventListener {
             localWeather.enable(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
             if (!localWeather.enabled) localWeatherBox?.isChecked = false
         }
+        if (requestCode == PROMPTS_REQUEST && hasWeb && !destroyed)
+            web.evaluateJavascript("window.onPromptAlerts && window.onPromptAlerts()", null)
         if (requestCode == Dictation.PERMISSION_REQUEST)
             dictation.onPermission(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
@@ -1661,6 +1664,7 @@ class MainActivity : Activity(), SensorEventListener {
         // The flash goes out with the pause, under the lock the bridge's setTorch checks `resumed` with, so a light
         // that raced the pause cannot outlast it; the panel's own off may not run once the WebView is paused.
         synchronized(graphicsLock) { panelInFront = false } // a restart being asked for right now is over first
+        PromptAlertService.panelMoved()
         // a pause and resume between two standby ticks must start the grace over too (StandbyPolicy.dataPresence)
         standbyLostSince = 0L
         synchronized(torch) {
@@ -2284,6 +2288,24 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
 
+        /** Claude Code's prompts as notifications while the panel is not in front ([PromptAlertService]): {"on", "allowed"}. */
+        @JavascriptInterface
+        fun promptAlerts(key: String): String = if (!ok(key)) "null" else JSONObject()
+            .put("on", BridgePrefs.promptAlertsEnabled(applicationContext)).put("allowed", PromptAlertService.allowed(applicationContext)).toString()
+
+        /** The owner's switch for them. Turning it on asks for Android's notification permission where there is one. */
+        @JavascriptInterface
+        fun setPromptAlerts(key: String, on: Boolean) {
+            if (!ok(key)) return
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                BridgePrefs.setPromptAlertsEnabled(applicationContext, on)
+                PromptAlertService.sync(applicationContext)
+                if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), PROMPTS_REQUEST)
+            }
+        }
+
         /** While the always-on display is up: the stream brings events at once and otherwise only a slow beat. */
         @JavascriptInterface
         fun setQuietStream(key: String, quiet: Boolean) {
@@ -2845,6 +2867,7 @@ class MainActivity : Activity(), SensorEventListener {
         const val PANEL_STREAM_QUICK_RETRIES = 8
         /** The quiet stream sends a state every 10 s. */
         private const val QUIET_STREAM_READ_TIMEOUT = 25_000
+        private const val PROMPTS_REQUEST = 4109
         private const val FD_CENSUS_KEY = "fd-census"
         private const val GRAPHICS_RESTART_KEY = "graphics-loss-restart"
         private val READ_ONLY_IMAGES = setOf("/agent/api/art", "/agent/api/controls/radio-logo", "/agent/api/apps/icon", "/agent/api/discord/img", "/agent/api/shortcuts/icon",
