@@ -420,6 +420,44 @@ public sealed class AlfredAccessTests
     }
 }
 
+public sealed class AlfredBatteryTests
+{
+    [Fact]
+    public void TheComputersBatteryIsReadAtMostEveryThirtySeconds()
+    {
+        var reads = 0;
+        var now = 1000L;
+        var battery = new AlfredBattery(() => new PcBatteryReading(60 + reads++, "plugged", null), () => now);
+        Assert.Equal(0, reads);
+        Assert.Equal(60, battery.Get()!.Percent);
+        now += AlfredBattery.KeepsMs - 1;
+        Assert.Equal(60, battery.Get()!.Percent);
+        now += 1;
+        Assert.Equal(61, battery.Get()!.Percent);
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public void AComputerWithoutABatteryIsNotAskedAgainAtOnce()
+    {
+        var reads = 0;
+        var battery = new AlfredBattery(() => { reads++; return null; }, () => 0);
+        Assert.Null(battery.Get());
+        Assert.Null(battery.Get());
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public void AChargeLimitReadsAsPluggedIn()
+    {
+        var reading = LinuxPowerSupply.Parse([
+            new Dictionary<string, string> { ["type"] = "Mains", ["online"] = "1" },
+            new Dictionary<string, string> { ["type"] = "Battery", ["status"] = "Not charging", ["capacity"] = "60" },
+        ]);
+        Assert.Equal((60, "plugged"), (reading!.Percent, reading.Status));
+    }
+}
+
 /// <summary>The real request gate in front of the real routes on loopback ports, as in <see cref="UsbTrustGateTests"/>.</summary>
 public sealed class AlfredApiTests : IAsyncLifetime
 {
@@ -473,7 +511,8 @@ public sealed class AlfredApiTests : IAsyncLifetime
         app.Use(gate.InvokeAsync);
         var store = new AlfredStore(_root);
         AlfredApi.Map(app, _local, store, new AlfredAssistant(store) { FindCli = () => null }, config.Get, () => [],
-            () => ([], new Dictionary<string, string>()), () => null, () => ["WAITING-PHONE"], () => _watched++, CancellationToken.None);
+            () => ([], new Dictionary<string, string>()), () => null, () => ["WAITING-PHONE"], () => _watched++, CancellationToken.None,
+            new AlfredBattery(() => new PcBatteryReading(60, "plugged", null)));
         await app.StartAsync();
         return app;
     }
@@ -498,6 +537,16 @@ public sealed class AlfredApiTests : IAsyncLifetime
         if (panelHeader) request.Headers.Add("X-PhoneBox-Panel", "1");
         using var response = await _http!.SendAsync(request);
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("usb")]
+    [InlineData("wifi")]
+    public async Task APhoneIsToldTheComputersBattery(string via)
+    {
+        var (status, body) = await Send(HttpMethod.Get, via, "/api/alfred");
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("\"battery\":{\"percent\":60,\"status\":\"plugged\"}", body);
     }
 
     [Theory]

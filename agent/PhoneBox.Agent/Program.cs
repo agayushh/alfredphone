@@ -492,7 +492,8 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
     AlfredApi.Map(app, Port, alfred, new AlfredAssistant(alfred, alfredLog), configStore.Get, quotaMonitor.Snapshot,
         sessionMonitor.ByAccount, gitHubMonitor.Snapshot, () => usbTrust.Pending,
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
-        services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+        new AlfredBattery(SystemMonitor.ReadPcBattery));
 }
 app.MapPost("/api/opencode/chat", async (HttpContext ctx, ConfigStore cfg, SessionMonitor sessions, CancellationToken ct) =>
     await OpenCodeChat.ChatRoute(ctx, cfg, sessions.OpenCodeSource, ct));
