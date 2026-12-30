@@ -492,7 +492,8 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
     AlfredApi.Map(app, Port, alfred, new AlfredAssistant(alfred, alfredLog), configStore.Get, quotaMonitor.Snapshot,
         sessionMonitor.ByAccount, gitHubMonitor.Snapshot, () => usbTrust.Pending,
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
-        services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+        new AlfredBattery(SystemMonitor.ReadPcBattery));
 }
 app.MapPost("/api/opencode/chat", async (HttpContext ctx, ConfigStore cfg, SessionMonitor sessions, CancellationToken ct) =>
     await OpenCodeChat.ChatRoute(ctx, cfg, sessions.OpenCodeSource, ct));
@@ -1835,6 +1836,8 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
     var device = ctx.Request.Headers["X-PhoneBox-Device"].ToString();
     var isIos = RequestGate.IsIosApp(ctx.Request.Headers);
     var via = ctx.Connection.LocalPort == usb.Port ? "USB" : ctx.Connection.LocalPort == Port ? "local" : "Wi-Fi";
+    // a panel showing only its clock: events at once, a state as a slow beat, no work feed and no spectrum
+    var quiet = ctx.Request.Query["quiet"] == "1";
     log.LogInformation("live stream opened ({Who}, {Via})", isPhone ? "phone" : "other client", via);
     ctx.Response.ContentType = "text/event-stream";
     ctx.Response.Headers["X-Accel-Buffering"] = "no";
@@ -1872,8 +1875,10 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             foreach (var e in push.Since(seq)) { if (e.Reaches(device)) await Send("event", e); seq = e.Seq; }
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var tickDue = now >= next;
-            var pokeDue = Volatile.Read(ref poked) == 1 && now - lastState >= 100;
-            if (tickDue || pokeDue)
+            var pokeDue = !quiet && Volatile.Read(ref poked) == 1 && now - lastState >= 100;
+            // the phone is still here though a quiet stream writes nothing to it now
+            if (quiet && tickDue && isPhone) Interlocked.Exchange(ref ApprovalStore.PhoneLastSeen, now);
+            if ((tickDue || pokeDue) && (!quiet || sent.QuietBeatDue(now)))
             {
                 Volatile.Write(ref poked, 0); // before the frame is built: a change during the build is answered by the next pass
                 if (isPhone) Interlocked.Exchange(ref ApprovalStore.PhoneLastSeen, now);
@@ -1891,7 +1896,7 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             }
             if (tickDue)
             {
-                if (tick++ % 2 == 0)
+                if (!quiet && tick++ % 2 == 0)
                 {
                     var cfg = configStore.Get();
                     var work = WorkFeed.Build(sessions, gh, cfg.WorkBuddy, WorkBuddyHook.InstalledCached(), hermes: cfg.Hermes, receipts: approvals.Receipts, currentPort: Port);
@@ -1904,7 +1909,7 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             // capture runs, every open stream gets them, also a second phone without a visualizer: the stream is opened
             // by the app shell and /api/spectrum by the panel, and nothing ties the two together (over USB both phones
             // are 127.0.0.1). The frames are small (48 numbers) and capture stops ~5 s after the last visible widget.
-            var specActive = spectrum.Active;
+            var specActive = !quiet && spectrum.Active;
             if (specActive && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - lastSpec >= 1000 / SpectrumAnalyzer.Fps - 3)
             {
                 lastSpec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -1912,7 +1917,7 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             }
             var waitMs = next - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             // a change that arrived within 100 ms of the last state waits out the rest of that gap
-            if (Volatile.Read(ref poked) == 1) waitMs = Math.Min(waitMs, lastState + 100 - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            if (!quiet && Volatile.Read(ref poked) == 1) waitMs = Math.Min(waitMs, lastState + 100 - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             if (specActive) waitMs = Math.Min(waitMs, lastSpec + 1000 / SpectrumAnalyzer.Fps - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             await wake.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(5, waitMs)), ct);
         }

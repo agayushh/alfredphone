@@ -9,6 +9,7 @@ import { openCustomise, closeCustomise, customiseOpen } from './customise.js';
 import * as aod from './aod.js';
 import { loadWeather } from './weather.js';
 import { T, running, left, start, tickTimer } from './focus.js';
+import { takePhonePower, readPhonePower, onBattery } from './battery.js';
 
 const VIEWS = [['home', 'Home'], ['claude', 'Claude'], ['todo', 'To-do'], ['control', 'Control'], ['focus', 'Focus']];
 let view = 'home';
@@ -84,17 +85,27 @@ function paintOffline() {
     bridge?.connectionSettings ? h('button', { onclick: () => native('connectionSettings') }, 'Connection') : '');
 }
 
+// what the always-on display hides is redrawn when it goes
 function redraw() {
+  if (aod.aodOn()) { aod.update(new Date()); return; }
   views[view].update();
   paintBadges();
-  aod.update(new Date());
 }
 
 onChange((what) => {
-  if (what === 'prefs') applyLook();
+  if (what === 'prefs') { applyLook(); tellOnBattery(); }
   if (what === 'online') paintOffline();
+  if (what === 'timer') soon();
   redraw();
 });
+
+const tellOnBattery = () => native('setOnBattery', null, Number(pref('batteryOffMin')) || 0);
+window.onAndroidPower = (json) => {
+  const was = onBattery(), level = S.phone?.level, plugged = S.phone?.plugged;
+  takePhonePower(json);
+  if (S.phone && (S.phone.level !== level || S.phone.plugged !== plugged)) reportBattery();
+  if (was !== onBattery()) soon();
+};
 
 // ------------------------------------------------------------------ what Alfred asked the panel to do
 setActionRunner((a) => {
@@ -112,11 +123,14 @@ setApprovalWake(() => { aod.wake(); closeSheet(); });
 
 // ------------------------------------------------------------------ the computer's state: live stream, else polling
 let streamOn = false;
-let lastStateAt = 0;
+let streamedAt = 0;
+let quiet = false; // the app asked the agent for a stream that only brings events and a beat
 let seq = null;
 let fails = 0;
 let locked = false;
-const streaming = () => streamOn && Date.now() - lastStateAt < 3000;
+// a quiet stream sends a state every 10 s
+const freshMs = () => (quiet ? 25_000 : 3000);
+const streaming = () => streamOn && Date.now() - streamedAt < freshMs();
 const idle = () => S.paused || document.hidden;
 
 function handleEvent(e) {
@@ -131,7 +145,6 @@ function handleEvent(e) {
 }
 
 function applyState(s) {
-  lastStateAt = Date.now();
   setOnline(true);
   // the computer restarted: it counts events from 0 again
   if (seq !== null && s.evSeq !== undefined && s.evSeq < seq) seq = null;
@@ -149,19 +162,31 @@ function applyState(s) {
 }
 
 window.onAgentStream = (event, data) => {
-  if (event === 'open') { streamOn = true; fails = 0; return; }
-  if (event === 'close') { streamOn = false; return; }
+  if (event === 'open') {
+    streamOn = true;
+    streamedAt = Date.now();
+    fails = 0;
+    if (aod.aodOn()) loadApprovals(); // one may have come while no stream was open
+    return;
+  }
+  if (event === 'close') { streamOn = false; pollSoon(); return; }
   let d;
   try { d = JSON.parse(data); } catch (_) { return; }
-  if (event === 'state') applyState(d);
-  else if (event === 'work') loadData();
+  if (event === 'state') { streamedAt = Date.now(); applyState(d); }
+  // the always-on display shows no more than the minute's reading has
+  else if (event === 'work') { if (!aod.aodOn()) loadData(); }
   else if (event === 'event') handleEvent(d);
 };
 
 let pollTimer = null;
+let polling = false;
 async function poll() {
   clearTimeout(pollTimer);
-  if (!idle() && !streaming()) {
+  if (polling || idle()) return; // coming back starts it again
+  polling = true;
+  if (!streaming()) {
+    // with the stream down a permission request is only found by asking
+    if (aod.aodOn() && S.online !== false) loadApprovals();
     try {
       applyState(await api('/state' + (seq !== null ? '?ev=' + seq : ''), { timeout: 3000 }));
       fails = 0;
@@ -170,17 +195,27 @@ async function poll() {
       fails++;
     }
   }
-  // a restarted agent is back in seconds; after that, less and less often
-  pollTimer = setTimeout(poll, fails > 8 ? Math.min(10_000, 1000 * 2 ** (fails - 8)) : 1000);
+  polling = false;
+  // a restarted agent is back in seconds; after that, less and less often. A live stream: look again when it could be stale
+  const again = fails > 8 ? Math.min(10_000, 1000 * 2 ** (fails - 8)) : 1000;
+  const wait = streaming() ? Math.max(500, streamedAt + freshMs() - Date.now() + 100)
+    : aod.aodOn() ? Math.max(5000, again) : again;
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, wait);
+}
+function pollSoon() {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, 300);
 }
 
 // ------------------------------------------------------------------ the app around the page
 window.onAppPause = (paused) => {
   const was = S.paused;
   S.paused = !!paused;
-  if (S.paused) stopSpeech();
-  else if (was) { aod.touched(); refresh(); poll(); }
+  if (S.paused) { stopSpeech(); soon(); }
+  else if (was) { aod.touched(); readPhonePower(); refresh(); soon(); poll(); }
 };
+document.addEventListener('visibilitychange', () => { soon(); poll(); });
 window.onAndroidBack = () => {
   if (approvalOpen()) return; // a permission request is answered, never dismissed
   if (aod.wake()) return;
@@ -208,7 +243,7 @@ function gestures() {
     if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - from.at < 700) step(dx < 0 ? 1 : -1);
     from = null;
   }, { passive: true });
-  for (const name of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(name, () => aod.touched(), { passive: true, capture: true });
+  for (const name of ['pointerdown', 'keydown', 'wheel', 'input']) window.addEventListener(name, () => aod.touched(), { passive: true, capture: true });
 }
 
 // ------------------------------------------------------------------ periodic work
@@ -228,26 +263,83 @@ function reportBattery() {
   } catch (_) {}
 }
 
-let beat = 0;
-function second() {
+// One timer: every second while the panel is being used, else only when something it shows can change.
+let tickTimeout = null;
+function soon() {
+  clearTimeout(tickTimeout);
+  tickTimeout = setTimeout(tick, 0);
+}
+
+function nextTick() {
+  // ms until the focus timer's end
+  const end = running() ? left() : Infinity;
+  if (idle()) return end; // nobody sees the panel: only the timer's end matters
+  if (!aod.aodOn()) return 1000;
+  const minute = 60_000 - (Date.now() % 60_000);
+  // the minutes left change on the timer's own minute
+  return Math.min(minute, end, running() ? (end + 1000) % 60_000 || 60_000 : minute) + 20;
+}
+
+const asked = {};
+/** True, and noted, when this was last done at least so long ago. */
+function due(what, everyMs) {
+  const now = Date.now();
+  asked[what] ??= now;
+  if (now - asked[what] < everyMs - 500) return false;
+  asked[what] = now;
+  return true;
+}
+
+function fetchDue() {
+  const dark = aod.aodOn();
+  if (due('data', dark ? 55_000 : 4000)) loadData();
+  if (due('approvals', dark ? 55_000 : 5000) && S.online !== false) loadApprovals();
+  if (view === 'control' && !dark && due('media', 3000)) loadMedia();
+  if (due('report', dark ? 300_000 : 30_000)) reportBattery();
+  if (due('config', dark ? 600_000 : 60_000)) loadConfig();
+  if (due('weather', dark ? 900_000 : 60_000)) loadWeather();
+  if (due('redraw', dark ? 55_000 : 60_000)) { readPhonePower(); redraw(); }
+}
+
+let attention = false;
+/** The app keeps the screen on, also on a low battery, while a request waits or the focus timer runs. */
+function tellAttention() {
+  const want = approvalOpen() || running();
+  if (want === attention) return;
+  attention = want;
+  native('setAttention', null, want);
+}
+
+function tick() {
+  clearTimeout(tickTimeout);
   const now = new Date();
   if (tickTimer()) { aod.wake(); go('focus'); toast('Time is up'); }
-  // only a permission request keeps the display awake; a sheet left open must not burn in
-  const busy = approvalOpen();
-  aod.schedule(now, busy);
-  if (aod.aodOn()) aod.update(now);
-  else {
-    views[view].tick?.(now);
-    if (running()) paintBadges();
+  if (!idle()) {
+    // only a permission request keeps the display awake; a sheet left open must not burn in
+    aod.schedule(now, approvalOpen());
+    if (aod.aodOn()) aod.update(now);
+    else {
+      views[view].tick?.(now);
+      if (running()) paintBadges();
+    }
+    fetchDue();
   }
-  beat++;
-  if (idle()) return;
-  if (beat % (aod.aodOn() ? 20 : 4) === 0) loadData();
-  if (beat % 5 === 0 && S.online !== false) loadApprovals();
-  if (beat % 3 === 0 && view === 'control' && !aod.aodOn()) loadMedia();
-  if (beat % 30 === 0) reportBattery();
-  if (beat % 60 === 0) { loadConfig(); loadWeather(); redraw(); }
+  tellAttention();
+  const wait = nextTick();
+  clearTimeout(tickTimeout);
+  if (Number.isFinite(wait)) tickTimeout = setTimeout(tick, wait);
 }
+
+aod.onAodChange((on) => {
+  const want = on && !!bridge?.setQuietStream;
+  if (want !== quiet) {
+    quiet = want;
+    native('setQuietStream', null, quiet);
+  }
+  if (!on) redraw();
+  soon();
+  pollSoon();
+});
 
 // ------------------------------------------------------------------ start
 if (new URLSearchParams(location.search).has('preview')) {
@@ -257,10 +349,14 @@ if (new URLSearchParams(location.search).has('preview')) {
   applyLook();
   buildShell();
   gestures();
+  // a page that was reloaded leaves nothing of the last one set in the app
+  native('setQuietStream', null, false);
+  native('setAttention', null, false);
+  readPhonePower();
   go('home');
   applyShell();
-  second();
-  setInterval(second, 1000);
+  tellOnBattery();
+  tick();
   refresh();
   poll();
   setTimeout(reportBattery, 5000);

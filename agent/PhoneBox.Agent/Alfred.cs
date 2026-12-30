@@ -267,6 +267,8 @@ public static class AlfredPrefs
         ["aodWeather"] = Bool,
         ["aodUsage"] = Bool,
         ["aodTodo"] = Bool,
+        ["aodBattery"] = Bool,
+        ["batteryOffMin"] = Number(0, 120),
         ["aodIdleSec"] = Number(0, 3600),
         ["aodNight"] = Bool,
         ["aodNightStart"] = TimeOfDay,
@@ -714,6 +716,27 @@ public sealed class AlfredAssistant(AlfredStore store, ILogger? log = null)
     }
 }
 
+/// <summary>The computer's battery for the panel: read when a panel asks, and at most every 30 s.</summary>
+public sealed class AlfredBattery(Func<PcBatteryReading?> read, Func<long>? clock = null)
+{
+    internal const long KeepsMs = 30_000;
+    private readonly Lock _lock = new();
+    private readonly Func<long> _now = clock ?? (() => Environment.TickCount64);
+    private PcBatteryReading? _last;
+    private long? _readAt;
+
+    public PcBatteryReading? Get()
+    {
+        lock (_lock)
+        {
+            var now = _now();
+            if (_readAt is { } at && now - at < KeepsMs) return _last;
+            _readAt = now;
+            return _last = read();
+        }
+    }
+}
+
 public static class AlfredApi
 {
     public const string Path = "/api/alfred";
@@ -721,7 +744,7 @@ public static class AlfredApi
     public static void Map(IEndpointRouteBuilder app, int localPort, AlfredStore store, AlfredAssistant assistant,
         Func<AgentConfig> config, Func<IReadOnlyList<QuotaProvider>> quotas,
         Func<(IReadOnlyList<AgentSession> Sessions, IReadOnlyDictionary<string, string> ExtraDirs)> sessions,
-        Func<GhSnapshot?> github, Func<string[]> pendingUsb, Action watched, CancellationToken stopping)
+        Func<GhSnapshot?> github, Func<string[]> pendingUsb, Action watched, CancellationToken stopping, AlfredBattery? battery = null)
     {
         (List<AlfredAccount>, List<AlfredSession>) Accounts(AgentConfig c)
         {
@@ -739,6 +762,7 @@ public static class AlfredApi
             var (accounts, other) = Accounts(c);
             var gh = github();
             var local = ctx.Connection.LocalPort == localPort;
+            var power = battery?.Get();
             return Results.Json(new
             {
                 todos = store.Todos,
@@ -751,6 +775,7 @@ public static class AlfredApi
                     user = gh.User, error = gh.Error, notifications = gh.Notifications, updatedAt = gh.UpdatedAt,
                     reviewRequests = gh.ReviewRequests.Take(10), myPrs = gh.MyPrs.Take(10),
                 },
+                battery = power is null ? null : new { percent = power.Percent, status = power.Status },
                 chat = assistant.Messages,
                 assistant = new
                 {

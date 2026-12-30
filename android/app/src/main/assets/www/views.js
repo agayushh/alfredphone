@@ -6,6 +6,7 @@ import { todo, runShortcut, media, volume, loadData } from './data.js';
 import { createClock, longDate } from './clock.js';
 import { freshWeather } from './weather.js';
 import { T, left, running, start, pause, reset, minutesFor } from './focus.js';
+import { batteries, paintBatteries } from './battery.js';
 
 /** The agent's quota error for a person: a network failure is one short sentence, not the exception's text. */
 const quotaNote = (e) => !e ? '' : /timeout|canceled|cancelled|could not connect|name or service|network|connection/i.test(e)
@@ -87,9 +88,11 @@ function homeView(go, actions) {
   const next = h('section.home-block.home-todos', { 'aria-label': 'To-do' });
   const pairing = h('div.pairing');
   const lead = h('div.home-lead'), rest = h('div.home-rest');
+  const levels = h('p.home-batteries', { hidden: true });
   const tools = h('div.home-tools',
     h('button.tool', { onclick: () => actions.sleep(), 'aria-label': 'Always-on display' }, icon('moon')),
-    h('button.tool', { onclick: () => actions.customise(), 'aria-label': 'Customise' }, icon('sliders')));
+    h('button.tool', { onclick: () => actions.customise(), 'aria-label': 'Customise' }, icon('sliders')),
+    levels);
   const el = h('div.view.view-home', lead, rest, tools);
   const heroClock = h('div.hero-clock', clock.el, date);
   const parts = { clock: heroClock, weather, github, accounts: acc, attention, todos: next };
@@ -128,6 +131,7 @@ function homeView(go, actions) {
     },
     update() {
       arrange();
+      paintBatteries(levels, batteries());
       const w = freshWeather();
       fill(weather, w, () => w ? [h('strong', `${w.temp}°`), h('span', w.text),
         h('small', `${w.city ? w.city + ' · ' : ''}${w.high}° / ${w.low}°${w.rain >= 30 ? ` · ${w.rain}% rain` : ''}`)] : h('small', 'No weather yet'));
