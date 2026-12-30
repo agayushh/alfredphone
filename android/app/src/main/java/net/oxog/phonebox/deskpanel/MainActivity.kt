@@ -451,17 +451,22 @@ class MainActivity : Activity(), SensorEventListener {
     private fun powerJson(p: BatteryPolicy.Power) =
         JSONObject().put("level", p.level).put("plugged", p.plugged).put("charging", p.charging)
 
-    /** Unplugged, the display is asked for its slowest rate at the same size; plugged in, the system chooses again. */
+    /**
+     * Unplugged, the display is asked for its slowest rate; plugged in, the system chooses again. Asked as a rate, not a
+     * mode: a Samsung A52 shows an app only its 90 Hz mode and no other, though it also runs at 60.
+     */
     private fun applyRefreshRate(slow: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         @Suppress("DEPRECATION")
         val display = windowManager.defaultDisplay ?: return
         val current = display.mode ?: return
         val modes = display.supportedModes.filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-        val slowest = modes.getOrNull(BatteryPolicy.slowest(modes.map { it.refreshRate }))
+        val rates = modes.map { it.refreshRate } +
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) modes.flatMap { it.alternativeRefreshRates.toList() } else emptyList()
         val lp = window.attributes
-        lp.preferredDisplayModeId = if (slow) slowest?.modeId ?: 0 else 0
+        lp.preferredRefreshRate = if (slow) BatteryPolicy.slowRate(rates) else 0f
         window.attributes = lp
+        Log.i("PhoneBox", "refresh rate: known $rates, asked for ${lp.preferredRefreshRate}")
     }
 
     /**

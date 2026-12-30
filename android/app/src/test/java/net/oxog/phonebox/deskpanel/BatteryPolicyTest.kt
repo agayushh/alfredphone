@@ -32,7 +32,10 @@ class BatteryPolicyTest {
     }
 
     @Test fun theSlowestRefreshRateIsChosen() {
-        assertEquals(1, BatteryPolicy.slowest(listOf(90f, 60f)))
-        assertEquals(-1, BatteryPolicy.slowest(emptyList()))
+        assertEquals(60f, BatteryPolicy.slowRate(listOf(90f, 60f)))
+        assertEquals(48f, BatteryPolicy.slowRate(listOf(120f, 48f)))
+        // the A52 names only its 90 Hz mode
+        assertEquals(60f, BatteryPolicy.slowRate(listOf(90f)))
+        assertEquals(60f, BatteryPolicy.slowRate(emptyList()))
     }
 }

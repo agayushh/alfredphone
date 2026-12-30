@@ -21,6 +21,6 @@ object BatteryPolicy {
         return offAfterMinutes <= 0 || idleMs < offAfterMinutes * 60_000L
     }
 
-    /** The index of the lowest refresh rate among [rates], or -1 without any. */
-    fun slowest(rates: List<Float>): Int = rates.indices.minByOrNull { rates[it] } ?: -1
+    /** The rate to ask for on battery: the lowest known, and 60 when the phone names only faster ones. */
+    fun slowRate(rates: List<Float>): Float = minOf(60f, rates.minOrNull() ?: 60f)
 }
