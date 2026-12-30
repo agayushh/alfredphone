@@ -56,6 +56,7 @@ export function freshState(now = Date.now()) {
       ],
       myPrs: [{ repo: 'acme/infra', number: 55, title: 'Pin the build image', author: 'dev', ci: 'FAILURE' }] },
     chat: [],
+    cloud: [],
     // the session screen, by session id: what GET /api/alfred/session answers
     talks: {
       s2: { found: true, enabled: true, results: true, status: 'busy', activity: 'testing', waitingFor: null, version: 'v1', instructions: { on: true, blocked: null, items: [] }, items: [
@@ -137,6 +138,14 @@ export async function startMock(port = 0) {
       if (!talk) return send({ found: false });
       const unchanged = q.have === talk.version;
       return send({ ...talk, unchanged, items: unchanged || !talk.enabled ? null : talk.items });
+    }
+    if (path === '/alfred/cloud') {
+      if (q.op === 'add') {
+        const id = /session_\w+/.exec(q.link)?.[0];
+        if (!id) return send({ error: 'link' }, 400);
+        S.cloud.push({ id, label: q.label || 'Cloud session', work: null });
+      } else if (q.op === 'remove') S.cloud = S.cloud.filter((c) => c.id !== q.id);
+      return send({ sessions: S.cloud });
     }
     if (path === '/alfred/instruction') {
       const queue = S.talks[q.id].instructions;

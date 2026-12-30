@@ -16,6 +16,7 @@ const shell = () => {
     battery: log('battery', () => JSON.stringify(window.__power || { level: 80, plugged: true, charging: true, temp: 30, source: 'usb' })),
     promptAlerts: log('promptAlerts', () => JSON.stringify(window.__prompts ||= { on: false, allowed: true })),
     setPromptAlerts: log('setPromptAlerts', (on) => { window.__prompts.on = on; }),
+    openCloudSession: log('openCloudSession', true), openGitHubPullRequest: log('openGitHubPullRequest', true),
     setQuietStream: log('setQuietStream'), setOnBattery: log('setOnBattery'), setAttention: log('setAttention'),
     buzz: log('buzz'), haptic: log('haptic'), is24Hour: log('is24Hour', true), setBrightness: log('setBrightness'),
     setStandby: log('setStandby'), setHostLocked: log('setHostLocked'), setOrientation: log('setOrientation'), setVolumeKeys: log('setVolumeKeys'),

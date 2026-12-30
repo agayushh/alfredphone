@@ -372,6 +372,10 @@ Last updated: 2026-12-29 (PhoneBox 0.13.8).
   back to Claude Code as the hook's answer, on this computer only. Nothing is stored or logged.
 - **Instructions from Alfred's session screen** (off by default): what you type goes from the paired phone to the agent, which keeps
   it in memory until the session's `Stop` hook asks at the end of the turn, for 12 hours at most. It is not logged or written to disk.
+- **Cloud sessions in Alfred** are only those you add by link; Alfred does not sign in to claude.ai or read them. Their link, name
+  and, if you give one, repository and branch or pull request are kept in `alfred.json` on this computer. While the Claude view
+  is open the agent asks GitHub through your `gh` sign-in, at most every 3 minutes, how that work stands; without a branch or pull
+  request it searches GitHub for a pull request whose description holds the session's id.
 - **The Pet widget's Claude Code hook** (not installed by default): with *Install hook* pressed on the *Pet widget*
   row (Settings › General › AI coding agent permission prompts), Claude Code sends the agent, on `127.0.0.1` only,
   each tool call it makes (the tool's name and input, its result, the session id) and each prompt and turn end. The

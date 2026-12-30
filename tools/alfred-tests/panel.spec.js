@@ -42,7 +42,7 @@ test('light theme follows the phone', async ({ page }) => {
 test('every view is reachable by the rail, a swipe and the volume keys, and Back comes home', async ({ page }) => {
   await open(page);
   await nav(page, 'claude');
-  await expect(page.locator('.view-claude .account')).toHaveCount(2);
+  await expect(page.locator('.view-claude .account:not(.account-cloud)')).toHaveCount(2);
   await expect(page.locator('.view-claude')).toContainText('resets in');
   await expect(page.locator('.view-claude')).toContainText('Fix flaky checkout test');
   await checkLayout(page, 'body');

@@ -382,6 +382,10 @@ public sealed class GitHubMonitor(ILogger<GitHubMonitor> log, ConfigStore? confi
         _publishedSelected = targetNames;
     }
 
+    /// <summary>One request to github.com's API with gh's own sign-in, for the Alfred panel's cloud sessions.</summary>
+    internal Task<string> Api(string[] apiArgs, CancellationToken ct) =>
+        GhRunner is { } runner ? runner(["api", .. apiArgs], ct) : RunHostApi("github.com", apiArgs, ct);
+
     private async Task<string> RunHostApi(string host, string[] apiArgs, CancellationToken ct) =>
         ReadOutput(await _hosts.Run(["api", "--hostname", host, .. apiArgs], ct), keepOutput: apiArgs[0] == "graphql");
 
