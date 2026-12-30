@@ -374,6 +374,22 @@ test('nothing from the computer is read as HTML', async ({ page }) => {
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
 
+test('prompts in the background are the app’s own switch, off until it is turned on', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Customise' }).click();
+  const toggle = page.locator('[data-app=promptAlerts]');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect((await calls(page, 'setPromptAlerts'))).toEqual([['setPromptAlerts', 'test-key', true]]);
+  await toggle.scrollIntoViewIfNeeded();
+  await checkLayout(page, '#customise');
+  await shot(page, '27-customise-prompts');
+  await page.evaluate(() => { window.__prompts.allowed = false; window.onPromptAlerts(); });
+  await expect(page.locator('#customise .warn')).toContainText('Notifications are off for Alfred');
+  expect(mock.state.writes.filter((w) => w.includes('prefs'))).toEqual([]); // not a preference of the computer's
+});
+
 const unplugged = () => { window.__power = { level: 55, plugged: false, charging: false }; };
 const power = (page, p) => page.evaluate((v) => { window.__power = v; window.onAndroidPower(JSON.stringify(v)); }, p);
 

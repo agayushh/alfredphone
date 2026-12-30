@@ -358,6 +358,11 @@ Last updated: 2026-12-29 (PhoneBox 0.13.8).
   Alfred's session screen asks for the last 80 messages and steps of the open session, under the same switch and only
   while it is on screen. "Also show commands and what they printed" (off by default) adds each command line (up to 600
   characters) and the last 2,000 characters of its output. The phone keeps all of it in memory until the screen closes.
+- **Prompt notifications in Alfred's app** (off by default; Customise › Prompts on the phone): while the panel is not in front,
+  the app keeps one connection to the agent over the same USB or Wi-Fi link and shows waiting Claude Code prompts as Android
+  notifications: the tool, the project and, for an ordinary request that fits, the request itself. A high-risk request is not
+  shown there. A locked phone that hides notification contents shows neither the request nor the project. Apps you gave
+  notification access can read these notifications like any other.
 - **Reply from the phone** (off by default): *Install hook* adds a `Stop` hook to Claude Code that sends the agent, on
   `127.0.0.1` only, the end of each turn: the session id and folder, and Claude's last reply when Claude Code includes
   it. The hook is there whether the option is on or off; with it off the agent drops what the hook sent at once, and

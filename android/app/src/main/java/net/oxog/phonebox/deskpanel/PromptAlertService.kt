@@ -1,0 +1,282 @@
+package net.oxog.phonebox.deskpanel
+
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+
+/**
+ * Claude Code's prompts as notifications while the panel is not in front or the screen is off. Off until the owner turns it
+ * on (Customise › Prompts). It holds one connection that the computer writes to only when the list of prompts changes, and
+ * about once a minute; there is none while the panel is in front, which has its own. It holds no wake lock: an arriving
+ * event wakes the phone by itself. What each notification shows and offers is decided in [PromptAlerts].
+ */
+class PromptAlertService : Service() {
+    private var stream: AgentStream? = null
+    private var link: AgentLink? = null
+    private val main = Handler(Looper.getMainLooper())
+    /** Builds and closes links and sends answers, off the main thread and one after the other. */
+    private val worker = Executors.newSingleThreadExecutor()
+    /** Which connection is the current one; what an older one still delivers is dropped. */
+    @Volatile private var generation = 0
+    /** The last attempt failed: a network that comes back is tried at once instead of after the back-off. */
+    @Volatile private var failing = false
+    /** The prompts as last told. Main thread only. */
+    private var prompts: Map<String, PromptAlerts.Prompt> = emptyMap()
+    private var network: ConnectivityManager.NetworkCallback? = null
+
+    /** Another computer was chosen, paired or forgotten: the link read them when it was built. */
+    private val pairingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        main.post { if (stream != null && BridgeClip.pairingChangeNeedsNewLink(key)) { disconnect(); apply() } }
+    }
+
+    private val notifications get() = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        running = this
+        getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(pairingChanged)
+        if (Build.VERSION.SDK_INT >= 24) {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    main.post { if (failing && stream != null) { disconnect(); apply() } }
+                }
+            }
+            try {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(callback)
+                network = callback
+            } catch (_: Exception) {} // too many callbacks: the back-off alone finds the computer again
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try { goForeground() } catch (e: Exception) { // Android 12+ refuses it from the background
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!BridgePrefs.promptAlertsEnabled(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val id = intent?.data?.schemeSpecificPart
+        if (id != null && (intent.action == ALLOW || intent.action == DENY)) tapped(id, intent.action == ALLOW)
+        apply()
+        return START_STICKY
+    }
+
+    /** Connects or disconnects to match the switch and the panel. Main thread only. */
+    private fun apply() {
+        val want = PromptAlerts.wantsConnection(BridgePrefs.promptAlertsEnabled(this), MainActivity.panelInFront)
+        if (want && stream == null && link == null) connect()
+        else if (!want) {
+            disconnect()
+            show(emptyList()) // the panel shows them itself
+        }
+    }
+
+    private fun connect() {
+        val mine = ++generation
+        val app = applicationContext
+        run {
+            val fresh = try { AgentLink(app) } catch (_: Exception) { null }
+            main.post {
+                if (fresh == null) return@post
+                if (mine != generation) { run { fresh.close() }; return@post }
+                link = fresh
+                stream = AgentStream(
+                    fresh, "/api/alfred/alerts", readTimeoutMs = READ_TIMEOUT_MS,
+                    // a laptop asleep for the night is asked every five minutes; a network that comes back starts over at once
+                    retryMinMs = 2_000, retryMaxMs = RETRY_MAX_MS, quickRetries = 3, refusedRetryMs = RETRY_MAX_MS,
+                    onFailure = { failing = true }, rotateOnWifi = false,
+                ) { event, data ->
+                    if (event == "open") failing = false
+                    else PromptAlerts.parse(event, data, System.currentTimeMillis())?.let { list ->
+                        main.post { if (mine == generation) show(list) }
+                    }
+                }.also { it.start() }
+            }
+        }
+    }
+
+    private fun disconnect() {
+        generation++
+        failing = false
+        stream?.stop()
+        stream = null
+        link?.let { old -> run { old.close() } }
+        link = null
+    }
+
+    private fun run(work: () -> Unit) {
+        try { worker.execute { try { work() } catch (_: Exception) {} } } catch (_: RejectedExecutionException) {}
+    }
+
+    // ---------------------------------------------------------------- the notifications
+
+    /** Posts new prompts and takes back those that are answered or over. */
+    private fun show(list: List<PromptAlerts.Prompt>) {
+        val next = list.associateBy { it.id }
+        (prompts.keys - next.keys).forEach { notifications.cancel(it, PROMPT) }
+        next.values.filter { it.id !in prompts }.forEach { post(it) }
+        prompts = next
+    }
+
+    /** [note] replaces the text after a tap that could not be carried out. */
+    private fun post(p: PromptAlerts.Prompt, note: String? = null) {
+        val text = PromptAlerts.text(p)
+        val n = builder(PROMPT_CHANNEL, getString(R.string.prompts_channel), NotificationManager.IMPORTANCE_HIGH)
+            .setContentTitle(PromptAlerts.title(p))
+            .setContentText(note ?: text)
+            .setStyle(Notification.BigTextStyle().bigText(if (note == null) text else "$note\n\n$text"))
+            .setContentIntent(openPanel())
+            .setWhen(System.currentTimeMillis()).setShowWhen(true)
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true) // not on a watch, which may be unlocked while the phone is not
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setCategory(if (Build.VERSION.SDK_INT >= 23) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
+        val hidden = builder(PROMPT_CHANNEL, getString(R.string.prompts_channel), NotificationManager.IMPORTANCE_HIGH)
+            .setContentTitle(PromptAlerts.publicTitle(p)).setContentIntent(openPanel())
+        if (PromptAlerts.offersDeny(p)) action(p, false).let { n.addAction(it); hidden.addAction(it) }
+        if (PromptAlerts.offersAllow(p)) n.addAction(action(p, true))
+        if (Build.VERSION.SDK_INT >= 26) n.setTimeoutAfter((p.expiresAt - System.currentTimeMillis()).coerceAtLeast(1))
+        notifications.notify(p.id, PROMPT, n.setPublicVersion(hidden.build()).build())
+    }
+
+    private fun builder(channel: String, name: String, importance: Int): Notification.Builder {
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            notifications.createNotificationChannel(NotificationChannel(channel, name, importance))
+            Notification.Builder(this, channel)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).apply {
+                if (importance == NotificationManager.IMPORTANCE_HIGH) setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+                else setPriority(Notification.PRIORITY_MIN)
+            }
+        }
+        return b.setSmallIcon(R.drawable.ic_tile)
+    }
+
+    private fun openPanel(): PendingIntent {
+        val immutable = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        return PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            immutable or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun action(p: PromptAlerts.Prompt, allow: Boolean): Notification.Action {
+        // the id is part of the intent's data, so each prompt has buttons of its own
+        val intent = Intent(this, PromptAlertService::class.java).setAction(if (allow) ALLOW else DENY).setData(Uri.fromParts("alfred-prompt", p.id, null))
+        val immutable = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        val tap = if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(this, 0, intent, immutable or PendingIntent.FLAG_UPDATE_CURRENT)
+            else PendingIntent.getService(this, 0, intent, immutable or PendingIntent.FLAG_UPDATE_CURRENT)
+        @Suppress("DEPRECATION") // the Icon-based builder is API 23, the app installs on 21
+        val action = Notification.Action.Builder(R.drawable.ic_tile, getString(if (allow) R.string.prompts_allow else R.string.prompts_deny), tap)
+        // Android asks to unlock first; [tapped] checks it again, also for the versions before
+        if (allow && Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
+        return action.build()
+    }
+
+    // ---------------------------------------------------------------- a tap on Allow or Deny
+
+    private fun locked() = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+
+    /** [tries]: Android runs the button while the lock screen it just opened is still going away. */
+    private fun tapped(id: String, allow: Boolean, tries: Int = 10) {
+        val p = prompts[id]
+        when (PromptAlerts.onTap(allow, p, locked(), System.currentTimeMillis())) {
+            PromptAlerts.Answer.SEND -> send(p!!, allow)
+            PromptAlerts.Answer.UNLOCK_FIRST ->
+                if (tries > 0) main.postDelayed({ tapped(id, allow, tries - 1) }, 150) else post(p!!, getString(R.string.prompts_unlock))
+            PromptAlerts.Answer.OPEN_APP -> post(p!!, getString(R.string.prompts_open))
+            // a process that was just started does not know the prompt yet: the list brings it back if it still waits
+            PromptAlerts.Answer.GONE -> notifications.cancel(id, PROMPT)
+        }
+    }
+
+    private fun send(p: PromptAlerts.Prompt, allow: Boolean) {
+        val via = link
+        run {
+            // the panel came to the front between the notification and the tap: its connection is closed, not its pairing
+            val used = via ?: AgentLink(applicationContext)
+            val code = try {
+                used.request("POST", "/api/approvals/${p.id}?decision=${if (allow) "allow" else "deny"}&via=notification").let { it.body.close(); it.code }
+            } finally { if (via == null) used.close() }
+            main.post {
+                // 404: answered on the computer meanwhile. Anything else never reached it, so the prompt stays.
+                if (code < 300 || code == 404) notifications.cancel(p.id, PROMPT)
+                else if (p.id in prompts) post(p, getString(R.string.prompts_unreachable))
+            }
+        }
+    }
+
+    private fun goForeground() {
+        val n = builder(CONNECTION_CHANNEL, getString(R.string.prompts_connection_channel), NotificationManager.IMPORTANCE_LOW)
+            .setContentTitle(getString(R.string.prompts_connection_title)).setContentIntent(openPanel()).setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(CONNECTION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        else startForeground(CONNECTION, n)
+    }
+
+    override fun onDestroy() {
+        running = null
+        getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(pairingChanged)
+        network?.let { try { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } catch (_: Exception) {} }
+        disconnect()
+        main.removeCallbacksAndMessages(null)
+        show(emptyList())
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val ALLOW = "net.oxog.phonebox.deskpanel.PROMPT_ALLOW"
+        private const val DENY = "net.oxog.phonebox.deskpanel.PROMPT_DENY"
+        private const val PROMPT_CHANNEL = "prompts"
+        private const val CONNECTION_CHANNEL = "prompts-connection"
+        private const val CONNECTION = 8
+        private const val PROMPT = 9
+        /** The computer writes at least once a minute (AlfredRemoteApi.AlertsBeatMs). */
+        private const val READ_TIMEOUT_MS = 150_000
+        private const val RETRY_MAX_MS = 300_000L
+
+        private var running: PromptAlertService? = null
+
+        /** The panel went to the front or left it. Main thread only. */
+        fun panelMoved() { running?.apply() }
+
+        /** Starts or stops the service to match the switch; nothing at all while it was never on. */
+        fun sync(context: Context) {
+            val app = context.applicationContext
+            val intent = Intent(app, PromptAlertService::class.java)
+            BridgeEntryPoints.updateBoot(app)
+            if (!BridgePrefs.promptAlertsEnabled(app)) {
+                if (running != null) app.stopService(intent)
+                return
+            }
+            if (running != null) { panelMoved(); return }
+            try {
+                if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
+            } catch (_: Exception) {} // Android 12+ refuses a foreground start from the background: the panel's next resume starts it
+        }
+
+        /** Whether Android lets the app show notifications at all. */
+        fun allowed(context: Context): Boolean = Build.VERSION.SDK_INT < 24 ||
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()
+    }
+}

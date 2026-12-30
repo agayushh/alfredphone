@@ -33,7 +33,7 @@ function segmented(key, options) {
 const toggle = (key, label) => h('button.switch', { role: 'switch', 'data-pref': key, 'aria-checked': String(!!pref(key)), onclick: () => choose(key, !pref(key)) },
   h('span', label), h('span.knob', { 'aria-hidden': 'true' }));
 const row = (label, ...control) => h('div.set-row', h('span.set-label', label), h('div.set-control', control));
-const group = (title, ...rows) => h('section.set-group', h('h3', title), h('div.set-rows', rows));
+const group = (title, ...rows) => h('section.set-group', h('h3', title), h('div.set-rows', rows.filter(Boolean)));
 
 function swatches(key, values) {
   return h('div.swatches', values.map(([value, label]) => h('button.swatch', {
@@ -72,6 +72,23 @@ function timePref(key, label) {
   return input;
 }
 
+/** The app's own switch, kept on the phone: prompts while this panel is not in front. Missing in a browser or an older app. */
+function promptAlerts() {
+  let now = null;
+  try { now = JSON.parse(native('promptAlerts', 'null')); } catch (_) {}
+  if (!now) return [];
+  return [group('Prompts',
+    h('button.switch', { role: 'switch', 'data-app': 'promptAlerts', 'aria-checked': String(!!now.on), onclick: () => {
+      haptic();
+      native('setPromptAlerts', null, !now.on);
+      render();
+    } }, h('span', 'Notify me when Alfred is not open'), h('span.knob', { 'aria-hidden': 'true' })),
+    now.on && !now.allowed ? h('p.hint.warn', 'Notifications are off for Alfred. Allow them in Android’s settings for this app.') : null,
+    h('p.hint', 'Claude Code’s prompts come as notifications while another app or a dark screen is in front. Ordinary ones can be allowed or denied there; '
+      + 'a high-risk one opens Alfred. Allow needs an unlocked phone. Android shows a small permanent notification for the connection.'))];
+}
+window.onPromptAlerts = () => render();
+
 const faces = [['digital', 'Bold'], ['thin', 'Thin'], ['analog', 'Analog'], ['stacked', 'Stacked']];
 
 function render() {
@@ -104,6 +121,7 @@ function render() {
       row('Start when idle', segmented('aodIdleSec', [[0, 'Never'], [60, '1 min'], [300, '5 min'], [900, '15 min']])),
       toggle('aodNight', 'Night schedule'),
       row('From / to', timePref('aodNightStart', 'Night starts'), timePref('aodNightEnd', 'Night ends'))),
+    ...promptAlerts(),
     group('On battery',
       row('Screen', segmented('batteryOffMin', [[0, 'Keep clock on'], [5, 'Off after 5 min'], [15, '15 min'], [30, '30 min']])),
       h('p.hint', 'Unplugged, the clock comes after 30 seconds, very dim. At 20% or less the screen may turn off.')),

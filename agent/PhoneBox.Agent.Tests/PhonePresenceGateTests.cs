@@ -40,9 +40,11 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         var config = Path.Combine(_root, "config.json");
         File.WriteAllText(config, "{\"lan\":{\"enabled\":true,\"token\":\"" + WifiKey + "\"}}");
         _store = new ConfigStore(config);
-        _approvals = new ApprovalStore(new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_root, "events.json")), NullLogger<ApprovalStore>.Instance);
+        _events = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_root, "events.json"));
+        _approvals = new ApprovalStore(_events, NullLogger<ApprovalStore>.Instance);
     }
 
+    private readonly PushStore _events;
     private readonly ApprovalStore _approvals;
 
     public async Task InitializeAsync()
@@ -75,6 +77,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
             k.Listen(IPAddress.Loopback, _wifi, l => l.UseHttps(_cert!));
         });
         builder.Services.AddSingleton(_approvals);
+        builder.Services.AddSingleton(_events);
         var app = builder.Build();
         var usb = new UsbLink(_usbPort, "pin");
         usb.SetKey("serial1", UsbKey);
@@ -83,6 +86,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         app.Use(gate.InvokeAsync);
         app.MapGet("/api/state", (HttpContext ctx) => Results.Json(new { phone = RequestGate.FromPhone(ctx) }));
         ApprovalApi.Map(app, gate);
+        AlfredRemoteApi.MapAlerts(app, gate, app.Lifetime.ApplicationStopping);
         await app.StartAsync();
         return app;
     }
@@ -113,6 +117,93 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         if (play) req.Headers.Add("X-PhoneBox-Store", "play");
         using var res = await _http!.SendAsync(req);
         return (res.StatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<HttpResponseMessage> OpenAlerts(string via, CancellationToken ct)
+    {
+        var (url, key) = via switch
+        {
+            "local" => ($"http://127.0.0.1:{_local}", null),
+            "usb" => ($"https://127.0.0.1:{_usbPort}", UsbKey),
+            _ => ($"https://127.0.0.1:{_wifi}", WifiKey),
+        };
+        var req = new HttpRequestMessage(HttpMethod.Get, url + AlfredRemoteApi.AlertsPath);
+        if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        req.Headers.Add("X-PhoneBox-App", "9.9.9");
+        req.Headers.Add("X-PhoneBox-Device", Device());
+        return await _http!.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    private static async Task<System.Text.Json.JsonElement> NextPrompts(StreamReader reader, CancellationToken ct)
+    {
+        while (await reader.ReadLineAsync(ct) is { } line)
+            if (line.StartsWith("data: ", StringComparison.Ordinal)) return System.Text.Json.JsonDocument.Parse(line[6..]).RootElement.GetProperty("items").Clone();
+        throw new IOException("the stream ended");
+    }
+
+    [Fact]
+    public async Task TheBackgroundConnectionIsThePhonesOnly() =>
+        Assert.Equal(HttpStatusCode.Forbidden, (await OpenAlerts("local", default)).StatusCode);
+
+    [Theory]
+    [InlineData("usb")]
+    [InlineData("wifi")]
+    public async Task ThroughItThePhoneGetsClaudeCodesPromptsAndNoOthers(string via)
+    {
+        var alerts = Interlocked.Read(ref ApprovalStore.AlertsLastSeen);
+        Interlocked.Exchange(ref ApprovalStore.PhoneLastSeen, 0);
+        Interlocked.Exchange(ref ApprovalStore.AlertsLastSeen, 0);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var res = await OpenAlerts(via, stop.Token);
+            using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(stop.Token));
+            Assert.Equal(0, (await NextPrompts(reader, stop.Token)).GetArrayLength());
+            // the panel is not there: only an agent that asks in its own window too is sent to the phone
+            Assert.False(ApprovalStore.PhoneConnected);
+            Assert.True(ApprovalStore.Reaches("Claude Code"));
+            Assert.False(ApprovalStore.Reaches("Codex"));
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var asked = _approvals.AskAsync(new Approval("n1", "Claude Code", "secret-session", "app", "/work/app", "Run a command", "rm -rf build", null,
+                now, now + 60_000, HighRisk: true), stop.Token);
+            var card = Assert.Single((await NextPrompts(reader, stop.Token)).EnumerateArray().ToList());
+            Assert.Equal("n1", card.GetProperty("id").GetString());
+            Assert.True(card.GetProperty("highRisk").GetBoolean());
+            Assert.DoesNotContain("secret-session", card.GetRawText());
+            // a high-risk request is not allowed from a notification, whatever the app sends
+            Assert.Equal(HttpStatusCode.NotFound, await Decide(via, "n1", "allow&via=notification"));
+            Assert.Equal(HttpStatusCode.OK, await Decide(via, "n1", "deny&via=notification"));
+            Assert.Equal("deny", await asked);
+            Assert.Equal(0, (await NextPrompts(reader, stop.Token)).GetArrayLength());
+        }
+        finally { stop.Cancel(); Interlocked.Exchange(ref ApprovalStore.AlertsLastSeen, alerts); }
+    }
+
+    [Fact]
+    public async Task ANotificationAllowsAnOrdinaryRequestAndAnswersNoQuestion()
+    {
+        Interlocked.Exchange(ref ApprovalStore.PhoneLastSeen, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var plain = _approvals.AskAsync(new Approval("o1", "Claude Code", "s", "p", "/w", "Read a file", "a.txt", null, now, now + 60_000), stop.Token);
+        var question = _approvals.AskAsync(new Approval("o2", "Claude Code", "s", "p", "/w", "Question", "Which?", null, now, now + 60_000, "question", Custom: true), stop.Token);
+        Assert.False(_approvals.Decide("o1", "always", null, fromNotification: true));
+        Assert.True(_approvals.Decide("o1", "allow", null, fromNotification: true));
+        Assert.Equal("allow", await plain);
+        Assert.False(_approvals.Decide("o2", "answer", "x", fromNotification: true));
+        Assert.False(_approvals.Decide("o2", "skip", null, fromNotification: true));
+        stop.Cancel();
+        await question;
+    }
+
+    [Fact]
+    public void ALongRequestSaysItIsCut()
+    {
+        var card = new Approval("a", "Claude Code", "s", "p", "/w", "Fetch", new string('x', 5000), null, 1, 2);
+        var json = System.Text.Json.JsonDocument.Parse(AlfredRemoteApi.Alerts([card, card with { Source = "Codex" }])).RootElement;
+        Assert.Equal(1, json.GetArrayLength());
+        Assert.False(json[0].GetProperty("whole").GetBoolean());
+        Assert.Equal(AlfredRemoteApi.MaxAlertDetail, json[0].GetProperty("detail").GetString()!.Length);
     }
 
     private static string Device() => "dev" + Guid.NewGuid().ToString("N")[..20];
@@ -176,7 +267,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         finally { UpdateService.PlayAppVersion = null; }
     }
 
-    private async Task<HttpStatusCode> Decide(string via, string id)
+    private async Task<HttpStatusCode> Decide(string via, string id, string decision = "allow")
     {
         var (url, key) = via switch
         {
@@ -184,7 +275,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
             "usb" => ($"https://127.0.0.1:{_usbPort}", UsbKey),
             _ => ($"https://127.0.0.1:{_wifi}", WifiKey),
         };
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{url}/api/approvals/{id}?decision=allow");
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{url}/api/approvals/{id}?decision={decision}");
         if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         req.Headers.Add("X-PhoneBox-App", "9.9.9");
         req.Headers.Add("X-PhoneBox-Device", Device());

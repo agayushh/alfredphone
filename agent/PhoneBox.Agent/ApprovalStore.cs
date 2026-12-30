@@ -74,6 +74,17 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log, 
 
     public static bool PhoneConnected => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Interlocked.Read(ref PhoneLastSeen) < 5000;
 
+    /// <summary>When the app last had its background connection for prompts open (<see cref="AlfredRemoteApi.AlertsPath"/>).</summary>
+    public static long AlertsLastSeen;
+
+    /// <summary>
+    /// Whether a request can reach the phone now: its panel is there, or, for Claude Code only, its background connection is.
+    /// Claude Code asks in its terminal at the same time, so a phone in a pocket holds nothing up; an agent that waits for the
+    /// phone's answer is not sent there.
+    /// </summary>
+    internal static bool Reaches(string source) => PhoneConnected || (source == "Claude Code"
+        && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Interlocked.Read(ref AlertsLastSeen) < 5000);
+
     /// <summary>How the phone reaches the agent right now: "USB" (adb), "Wi-Fi" (a live stream from the phone in the last
     /// few seconds, over Wi-Fi or Tailscale), or null when it does not. The settings badge, the tray and the macOS menu bar
     /// all go by this, so none of them says "waiting for phone" while the panel runs over Wi-Fi (#1161).</summary>
@@ -136,7 +147,7 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log, 
                 a.Source, a.Detail.Length);
             return null;
         }
-        var away = !PhoneConnected;
+        var away = !Reaches(a.Source);
         if (away && !waitForPhone)
         {
             // said in the log: a prompt that never reaches the phone is otherwise invisible (#497)
@@ -218,10 +229,13 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log, 
             : $"the phone was last seen {Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - seen) / 1000} s ago";
     }
 
-    public bool Decide(string id, string decision, string? value = null)
+    /// <param name="fromNotification">Tapped on the phone's notification, which cannot show a long command: it may deny
+    /// anything, and allow only an ordinary request. The app does not offer more; this is the check.</param>
+    public bool Decide(string id, string decision, string? value = null, bool fromNotification = false)
     {
         if (!_pending.TryGetValue(id, out var p)) return false;
         var a = p.Approval;
+        if (fromNotification && !(a.Kind == "permission" && (decision == "deny" || (decision == "allow" && !a.HighRisk)))) return false;
         var now = _clock.GetUtcNow().ToUnixTimeMilliseconds();
         if (a.ExpiresAt <= now) return false;
         // An answer is tied to the card it answers — the phone's countdown is a guard rail, not the security check.
@@ -333,9 +347,9 @@ internal static class ApprovalApi
     /// </summary>
     public static void Map(IEndpointRouteBuilder app, RequestGate gate)
     {
-        app.MapPost("/api/approvals/{id}", (string id, string decision, string? value, HttpContext ctx, ApprovalStore a) =>
+        app.MapPost("/api/approvals/{id}", (string id, string decision, string? value, string? via, HttpContext ctx, ApprovalStore a) =>
             !gate.OnPhonePort(ctx) ? Results.StatusCode(StatusCodes.Status403Forbidden)
-            : a.Decide(id, decision, value) ? Results.Ok() : Results.NotFound());
+            : a.Decide(id, decision, value, via == "notification") ? Results.Ok() : Results.NotFound());
         app.MapGet(WaitingPath, (ApprovalStore a) => Results.Json(Waiting(a.Snapshot())));
     }
 

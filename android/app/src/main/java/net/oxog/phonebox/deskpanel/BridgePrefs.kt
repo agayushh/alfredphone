@@ -31,6 +31,13 @@ object BridgePrefs {
         prefs(context).edit().putBoolean("clipboard", on).apply()
     }
 
+    /** Claude Code's prompts as notifications while the panel is not in front ([PromptAlertService]). Off until the owner turns it on. */
+    fun promptAlertsEnabled(context: Context): Boolean = prefs(context).getBoolean("promptAlerts", false)
+
+    fun setPromptAlertsEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("promptAlerts", on).apply()
+    }
+
     /** The bridge's pieces (Send to Mac entry points, boot start, notification listener) are switched on: set by a sync with a switch on, cleared by the clean-up. */
     fun live(context: Context): Boolean = prefs(context).getBoolean("live", false)
 
