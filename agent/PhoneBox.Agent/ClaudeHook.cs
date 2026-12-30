@@ -233,6 +233,14 @@ public static partial class ClaudeHook
             or "TodoWrite" or "AskUserQuestion");
 
     /// <summary>
+    /// The label on a card. Claude Code's shell commands are judged by what they are (<see cref="CommandRisk"/>), so that one
+    /// that only prints is not marked like one that deletes; everything else goes by the tool alone. Only Claude Code's: for
+    /// WorkBuddy the same judgement also decides which tools may be allowed always, which a harmless command must not open.
+    /// </summary>
+    internal static bool IsHighRisk(string source, string tool, JsonElement input) =>
+        source == "Claude Code" && tool == "Bash" ? CommandRisk.IsHigh(input) : IsHighRisk(tool);
+
+    /// <summary>
     /// Shows one permission request (in the Claude Code PermissionRequest shape: tool_name, tool_input, cwd,
     /// session_id) on the phone and waits for it: "allow", "always" or "deny", or null when there is no answer (no
     /// phone, timed out, or an answer the agent has no use for). Each hook turns that into its own output, and checks
@@ -374,7 +382,7 @@ public static partial class ClaudeHook
             question ? "question" : "permission",
             // DSH's approval seam carries no tool arguments, so its card cannot show a command: every DSH card is high
             // risk, whether or not the tool name is one the Claude Code list treats as safe.
-            HighRisk: source == "DSH" || (!question && IsHighRisk(tool)),
+            HighRisk: source == "DSH" || (!question && IsHighRisk(source, tool, ti)),
             Options: question ? choices : null, Custom: question && choices is not null && typed, UntitledProject: untitled,
             Machine: machine?.Name, MachineId: machine?.Id);
     }

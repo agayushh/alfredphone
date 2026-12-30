@@ -47,6 +47,31 @@ adb install -r app/build/outputs/apk/github/debug/app-github-debug.apk
 Sign in to it once with `CLAUDE_CONFIG_DIR=~/.claude-personal claude`. `shareSessionTitles` shows each chat's title on
 the phone; leave it out to show project folders only.
 
+## Claude Code from the phone
+
+Tap a Claude Code session in Home or Claude to open it: its messages and steps in order, and what runs now. These switches
+are on the computer, at `/advanced` under Claude Code, and all of them are off until you turn them on:
+
+| Setting | `claude.` | What it does |
+| --- | --- | --- |
+| Show the conversation on the phone | `shareConversation` | messages and steps in the session screen |
+| Also show commands and what they printed | `shareResults` | each command line and the last 2,000 characters of its output |
+| Send instructions from the phone | `instructions` | a text field in the session screen; the text goes in when the current turn ends |
+| Answer Claude Code's questions on the phone | `answerQuestions` | up to four questions at once, with one or several choices |
+| Also type your own answer | `typedAnswers` | a text field under each question |
+
+- An instruction is only *queued* until the session's `Stop` hook takes it, and the screen says which. An idle session has no
+  turn that could end, so it cannot be reached this way: continue it in the terminal. The hooks must be installed.
+- **Prompts while Alfred is not open:** Customise › Prompts on the phone (off by default) shows them as Android notifications,
+  over one idle connection. An ordinary request can be allowed or denied there, a high-risk one opens Alfred. Allow needs an
+  unlocked phone. The panel keeps its own connection while it is in front.
+- **High risk** marks every request but known read-only tools and single, plain commands that only read or print
+  (`echo hello`, `git status`). Anything with chaining, redirection, substitution, an unknown program or a write stays high risk.
+- **Cloud sessions** (claude.ai/code, `claude --cloud`, scheduled tasks): Claude Code
+  [documents](https://code.claude.com/docs/en/claude-code-on-the-web) no way for another program to list them or read their
+  results. Add one by its link in the Claude view: it opens in the Claude app or browser, with the state of the branch or pull
+  request it pushed, read through `gh`.
+
 ## Alfred, the assistant
 
 A question runs the Claude CLI on the computer once (`claude-haiku-5-5`, no tools, no settings, no files), on the account
