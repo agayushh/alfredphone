@@ -1243,7 +1243,7 @@
       's.claude.shareConversation': 'Show the conversation on the phone (tap a Claude Code session to see its recent messages and steps; these are your prompts and Claude\'s replies, sent only to your phone)',
       's.claude.shareResults': 'Also show commands and what they printed (the last 2,000 characters of each, in Alfred\'s session screen). Output can contain passwords or customer data. The phone shows it while the screen is open and does not store it.',
       's.claude.replyOnStop': 'Reply from the phone when Claude Code finishes a turn. A reply is an instruction Claude Code acts on, running tools under the permission mode of the session, as if you typed it in the terminal. The session waits until you answer, tap Done or the time runs out.',
-      's.claude.answerQuestions': 'Answer Claude Code\'s questions on the phone: a question with one set of choices shows them as buttons, and your pick goes back to Claude Code. Other questions are answered on the PC.',
+      's.claude.answerQuestions': 'Answer Claude Code\'s questions on the phone: their choices show as buttons, also for several questions at once or more than one choice, and what you pick goes back to Claude Code.',
       's.claude.typedAnswers': 'Also type your own answer on the phone. A typed answer is text Claude Code acts on, running tools under the permission mode of the session, as if you typed it in the terminal.',
       's.bridge.title': 'Phone bridge',
       's.bridge.hint': 'Share what you copy between this Mac and the paired phone (off by default). The text goes only to your own phone over the PhoneBox link and is not stored. The PhoneBox app has its own Phone bridge switch, and both must be on.',

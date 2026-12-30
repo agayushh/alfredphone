@@ -146,22 +146,22 @@ public static partial class ClaudeHook
         if ((onlyWhenAwayOverride ?? workBuddy?.OnlyWhenAway ?? c.OnlyWhenAway) && Idle.Seconds() < 60)
         { approvals.Skipped(source, "the computer is in use (Only when I am away)"); return null; }
         // Only Claude Code's hook asks for this (WorkBuddy shares this code), and only with "Answer Claude Code's questions
-        // on the phone" on: a question with a clear shape is answered on the phone, and the answer goes back as
+        // on the phone" on: questions with a clear shape are answered on the phone, and the answer goes back as
         // updatedInput.answers. It has its own path, so a typed answer such as "deny" is never read as a decision.
         if (answerQuestions && c.AnswerQuestions && input.ValueKind == JsonValueKind.Object && Str(input, "tool_name") == "AskUserQuestion"
             && input.TryGetProperty("tool_input", out var ti))
         {
             // the shape check is strict on purpose: say why the buttons are not offered (never the question itself), so a
             // field a newer Claude Code adds shows up in the log
-            if (AnswerableQuestion(ti) is not { } question)
-                approvals.Skipped(source, "the question is not one single-choice question of the known shape, so the phone shows it as text");
+            if (ClaudeQuestions.Read(ti) is not { } questions || (questions is [{ Multi: false }] && AnswerableQuestion(ti) is null))
+                approvals.Skipped(source, "the question is not of the known shape, so the phone shows it as text");
             else
             {
-                var answer = await AskQuestionAsync(input, cfg, approvals, sessions, aborted, source, sessionPrefix, question.Options, c.TypedAnswers, machine);
+                var answer = await AskQuestionAsync(input, cfg, approvals, sessions, aborted, source, sessionPrefix, questions, c.TypedAnswers, machine);
                 // a switch may be turned off while the phone is deciding: the answer then counts only if still allowed
                 var now = cfg.Get().Claude;
-                if (answer is null) return null;
-                if (!now.PhoneApprovals || !now.AnswerQuestions || (!now.TypedAnswers && question.Options.All(o => o.Value != answer)))
+                if (answer is not { } given) return null;
+                if (!now.PhoneApprovals || !now.AnswerQuestions || (!now.TypedAnswers && given.Typed))
                 {
                     approvals.Skipped(source, "a switch for answers on the phone was turned off while the card waited; the answer is dropped");
                     return null;
@@ -171,7 +171,7 @@ public static partial class ClaudeHook
                     hookSpecificOutput = new
                     {
                         hookEventName = "PermissionRequest",
-                        decision = new { behavior = "allow", updatedInput = AnsweredInput(ti, question.Question, answer) },
+                        decision = new { behavior = "allow", updatedInput = ClaudeQuestions.AnsweredInput(ti, given.Answers) },
                     },
                 };
             }
@@ -296,69 +296,31 @@ public static partial class ClaudeHook
     internal static string FolderName(string cwd) => Path.GetFileName(cwd.Trim().TrimEnd('\\', '/'));
 
     /// <summary>
-    /// Shows a Claude Code question with its choices (and a field for a typed answer when <paramref name="typed"/>),
-    /// and waits for it: the answer, as <see cref="ApprovalStore.Decide"/> accepted it (one of the choices, or the
-    /// typed text), or null without one. The result is only ever an answer: it is never compared with allow or deny.
-    /// The answer is never logged.
+    /// Shows Claude Code's questions with their choices (and a field for a typed answer when <paramref name="typed"/>), and
+    /// waits: the answer to each question, as <see cref="ApprovalStore.Decide"/> accepted them, and whether any was typed;
+    /// null without an answer. The result is only ever an answer: it is never compared with allow or deny, and never logged.
     /// </summary>
-    internal static async Task<string?> AskQuestionAsync(JsonElement input, ConfigStore cfg, ApprovalStore approvals,
-        SessionMonitor sessions, CancellationToken aborted, string source, string? sessionPrefix, ApprovalOption[] choices, bool typed,
-        ClaudeRemoteMachine? machine = null)
+    internal static async Task<(IReadOnlyDictionary<string, string> Answers, bool Typed)?> AskQuestionAsync(JsonElement input, ConfigStore cfg,
+        ApprovalStore approvals, SessionMonitor sessions, CancellationToken aborted, string source, string? sessionPrefix,
+        ApprovalQuestion[] questions, bool typed, ClaudeRemoteMachine? machine = null)
     {
-        if (Card(input, cfg, sessions, source, sessionPrefix, allowQuestions: true, null, choices, typed, machine: machine) is not { } a) return null;
+        // one question with one answer keeps the simple card, which every version of the panel can answer
+        var simple = questions is [{ Multi: false }];
+        if (Card(input, cfg, sessions, source, sessionPrefix, allowQuestions: true, null, simple ? questions[0].Options : null, typed, machine: machine) is not { } a) return null;
+        if (!simple) a = a with { Questions = questions, Custom = typed };
         var answer = await approvals.AskAsync(a, aborted, WaitsForPhone(cfg, source));
-        return answer is { Length: > 0 } ? answer : null;
+        if (answer is not { Length: > 0 }) return null;
+        if (simple) return (new Dictionary<string, string> { [questions[0].Question] = answer }, questions[0].Options.All(o => o.Value != answer));
+        // "skip" (answer on the computer) is not answers either
+        return ClaudeQuestions.Answer(questions, typed, answer);
     }
 
     /// <summary>
-    /// The AskUserQuestion input the phone can answer, in the shape the hooks reference gives the tool: only
-    /// "questions", with exactly one question that has a text, an optional header, multiSelect false or absent, and
-    /// options that each have a label and an optional description. The choices are its labels, which Claude Code expects
-    /// back in "answers". Null for anything else (an unknown field, two labels the same, a label or a description too
-    /// long to show; a label cannot be cut, as it is the answer), which stays a text card answered on the computer.
+    /// The one question the simple card can show: a single choice whose whole card text fits (<see cref="QuestionDetail"/> cuts
+    /// a longer one). Null for anything else.
     /// </summary>
-    internal static (string Question, ApprovalOption[] Options)? AnswerableQuestion(JsonElement ti)
-    {
-        const int MaxOptions = 10, MaxLabel = 200, MaxDescription = 1000;
-        if (ti.ValueKind != JsonValueKind.Object || !Only(ti, "questions") || !ti.TryGetProperty("questions", out var qs)
-            || qs.ValueKind != JsonValueKind.Array || qs.GetArrayLength() != 1) return null;
-        var q = qs[0];
-        if (q.ValueKind != JsonValueKind.Object || !Only(q, "question", "header", "options", "multiSelect")
-            || Str(q, "question") is not { Length: > 0 } text) return null;
-        if (q.TryGetProperty("header", out var h) && h.ValueKind != JsonValueKind.String) return null;
-        if (q.TryGetProperty("multiSelect", out var m) && m.ValueKind != JsonValueKind.False) return null;
-        if (!q.TryGetProperty("options", out var os) || os.ValueKind != JsonValueKind.Array || os.GetArrayLength() is 0 or > MaxOptions) return null;
-        var options = new List<ApprovalOption>();
-        foreach (var o in os.EnumerateArray())
-        {
-            if (o.ValueKind != JsonValueKind.Object || !Only(o, "label", "description")
-                || Str(o, "label") is not { Length: > 0 and <= MaxLabel } label || options.Any(x => x.Value == label)) return null;
-            if (o.TryGetProperty("description", out var d) && (d.ValueKind != JsonValueKind.String || d.GetString()!.Length > MaxDescription)) return null;
-            options.Add(new ApprovalOption(label, label, Str(o, "description") is { Length: > 0 } s ? s : null));
-        }
-        // the phone answers only a question whose whole card text it shows (QuestionDetail cuts a longer one)
-        if (QuestionDetail(ti).Length > MaxQuestionDetail) return null;
-        return (text, options.ToArray());
-    }
-
-    // only the given names, each at most once (a name twice is not a clear shape, and JsonNode.Parse refuses it)
-    private static bool Only(JsonElement o, params string[] names)
-    {
-        var seen = new HashSet<string>();
-        return o.EnumerateObject().All(p => names.Contains(p.Name) && seen.Add(p.Name));
-    }
-
-    /// <summary>
-    /// The tool input as Claude Code sent it, plus "answers": { question text: answer }. Returned as
-    /// decision.updatedInput with behavior "allow", it answers AskUserQuestion; updatedInput replaces the whole input,
-    /// so the questions go back unchanged.
-    /// </summary>
-    internal static JsonObject AnsweredInput(JsonElement ti, string question, string answer)
-    {
-        var input = JsonNode.Parse(ti.GetRawText()) as JsonObject ?? new JsonObject();
-        input["answers"] = new JsonObject { [question] = answer };
-        return input;
-    }
+    internal static (string Question, ApprovalOption[] Options)? AnswerableQuestion(JsonElement ti) =>
+        ClaudeQuestions.Read(ti) is [{ Multi: false } q] && QuestionDetail(ti).Length <= MaxQuestionDetail ? (q.Question, q.Options) : null;
 
     /// <summary>
     /// The phone card for one request (null when the input is not an object). With <paramref name="choices"/> a

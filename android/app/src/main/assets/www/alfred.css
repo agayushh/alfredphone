@@ -360,6 +360,11 @@ li.empty { padding: 16px 4px; }
 .ap-opt small { color: var(--muted); }
 .ap-opt.armed { background: var(--bad); color: var(--bg); }
 .ap-opt.armed small { color: var(--bg); }
+.ap-opt[aria-checked=true] { background: var(--ink); color: var(--bg); } .ap-opt[aria-checked=true] small { color: inherit; }
+.ap-asks { display: flex; flex-direction: column; gap: 14px; }
+.ap-ask { display: flex; flex-direction: column; gap: 6px; }
+.ap-ask + .ap-ask { border-top: 1px solid var(--line); padding-top: 12px; }
+.ap-ask h3 { color: var(--ink); font-size: 18px; } .ap-ask-head, .ap-ask-note { color: var(--muted); font-size: 13px; }
 .ap-custom { display: flex; gap: 8px; }
 .ap-custom input { flex: 1; }
 .ap-foot { display: flex; align-items: center; gap: 10px; }

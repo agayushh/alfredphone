@@ -37,10 +37,12 @@ function build() {
   e.send = h('button.btn.primary', { onclick: () => answerTyped() }, 'Send');
   e.custom = h('form.ap-custom', { onsubmit: (ev) => { ev.preventDefault(); answerTyped(); } }, e.text, e.send);
   e.send.type = 'button';
-  e.body = h('div.ap-body', { onscroll: () => overflow() }, e.where, e.tool, e.desc, e.risk, e.detail, e.pattern, e.choices, e.custom);
+  e.asks = h('div.ap-asks');
+  e.sendAll = h('button.btn.primary', { onclick: () => answerAll() }, 'Send answers');
+  e.body = h('div.ap-body', { onscroll: () => overflow() }, e.where, e.tool, e.desc, e.risk, e.detail, e.pattern, e.choices, e.custom, e.asks);
   e.card = h('div.ap-card', { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Permission request' },
     h('header.ap-head', e.source, e.machine, e.count), e.body,
-    h('footer.ap-foot', e.time, e.more, e.skip, e.deny, e.always, e.allow));
+    h('footer.ap-foot', e.time, e.more, e.skip, e.deny, e.always, e.allow, e.sendAll));
   box.replaceChildren(e.card);
   els = e;
   return e;
@@ -64,10 +66,56 @@ function choiceContent(b, o) {
   b.replaceChildren(h('strong', o.label || o.value || ''), o.description ? h('small', o.description) : '');
 }
 
-function buttons() { const e = build(); return [e.allow, e.deny, e.always, e.skip, e.send, ...e.choices.children]; }
+function buttons() { const e = build(); return [e.allow, e.deny, e.always, e.skip, e.send, e.sendAll, ...e.choices.children, ...e.asks.querySelectorAll('button, input')]; }
 function lock(on) {
   for (const b of buttons()) b.disabled = on;
   if (!on && alwaysLeft > 0) build().always.disabled = true;
+  if (!on) build().sendAll.disabled = !answers();
+}
+
+// ------------------------------------------------------------------ several questions in one card, or several choices
+let asks = []; // per question: { multi, picks: Set, text: input or null }
+const several = (a) => a?.kind === 'question' && Array.isArray(a.questions) && a.questions.length > 0;
+
+function buildAsks(a) {
+  asks = [];
+  return (several(a) ? a.questions : []).map((q, n) => {
+    const ask = { multi: !!q.multi, picks: new Set(), text: null };
+    const options = q.options.map((o, i) => {
+      const b = h('button.ap-opt', { role: ask.multi ? 'checkbox' : 'radio', 'aria-checked': 'false', onclick: () => {
+        haptic();
+        if (ask.multi) { if (!ask.picks.delete(i)) ask.picks.add(i); }
+        else { ask.picks = new Set([i]); if (ask.text) ask.text.value = ''; }
+        paint();
+      } });
+      choiceContent(b, o);
+      return b;
+    });
+    const paint = () => {
+      options.forEach((b, i) => b.setAttribute('aria-checked', String(ask.picks.has(i))));
+      build().sendAll.disabled = !answers();
+    };
+    if (a.custom) ask.text = h('input', { type: 'text', maxlength: '500', autocomplete: 'off', spellcheck: 'false',
+      placeholder: ask.multi ? 'Add your own answer' : 'Or type an answer', 'aria-label': `Your own answer to: ${q.question}`, oninput: () => {
+        if (!ask.multi && ask.text.value.trim()) ask.picks.clear(); // a single choice takes one or the other
+        paint();
+      } });
+    asks.push(ask);
+    return h('section.ap-ask', { role: ask.multi ? 'group' : 'radiogroup', 'aria-labelledby': `ap-ask-${n}` },
+      q.header ? h('p.ap-ask-head', q.header) : null, h('h3', { id: `ap-ask-${n}` }, q.question),
+      ask.multi ? h('p.ap-ask-note', 'Pick one or more') : null, h('div.ap-choices', options), ask.text);
+  });
+}
+
+/** What goes back, one entry per question; null while one is still open. */
+function answers() {
+  const given = asks.map((k) => ({ pick: [...k.picks].sort((x, y) => x - y), text: k.text?.value.trim() || undefined }));
+  return given.length && given.every((g) => g.pick.length || g.text) ? given : null;
+}
+
+function answerAll() {
+  const given = answers();
+  if (given) decide('answers', JSON.stringify(given));
 }
 
 function disarm() {
@@ -82,7 +130,7 @@ function render() {
   const a = approvals[0];
   count();
   if (!a) {
-    if (shown !== null) { e.desc.textContent = e.detail.textContent = ''; e.choices.replaceChildren(); e.text.value = ''; }
+    if (shown !== null) { e.desc.textContent = e.detail.textContent = ''; e.choices.replaceChildren(); e.asks.replaceChildren(); asks = []; e.text.value = ''; }
     e.box.hidden = true;
     shown = null;
     disarm();
@@ -101,6 +149,7 @@ function render() {
       b.addEventListener('click', () => gateChoice(b, o));
       return b;
     }));
+    e.asks.replaceChildren(...buildAsks(a));
     const wait = /workbuddy/i.test(a.source || '') ? 10 : S.config?.opencode?.alwaysCountdownSec ?? 10;
     alwaysLeft = !asking && a.always ? Math.max(0, Math.min(60, wait)) : 0;
     lock(submitting.has(a.id));
@@ -116,16 +165,18 @@ function render() {
   e.risk.textContent = a.highRisk ? 'High risk: this can change or delete things. Read all of it.' : '';
   e.risk.hidden = !a.highRisk;
   e.detail.textContent = a.detail || '';
-  e.detail.hidden = !a.detail;
+  // the questions below say all of it
+  e.detail.hidden = !a.detail || several(a);
+  e.asks.hidden = e.sendAll.hidden = !several(a);
   e.pattern.textContent = !asking && a.always && a.alwaysPattern ? `Always allow saves: ${a.alwaysPattern}` : '';
   e.pattern.hidden = !e.pattern.textContent;
   e.choices.hidden = options.length === 0;
-  e.custom.hidden = !(asking && a.custom);
+  e.custom.hidden = !(asking && a.custom) || several(a);
   e.allow.hidden = e.deny.hidden = asking;
   e.always.hidden = asking || !a.always;
   const reply = asking && !!a.reply;
-  e.skip.hidden = !asking || (!reply && (options.length > 0 || !!a.custom));
-  e.skip.textContent = !reply ? 'Got it' : options.length > 0 ? 'Skip' : 'Done';
+  e.skip.hidden = !asking || (!reply && !several(a) && (options.length > 0 || !!a.custom));
+  e.skip.textContent = several(a) ? 'Answer on the computer' : !reply ? 'Got it' : options.length > 0 ? 'Skip' : 'Done';
   if (!armed) e.allow.textContent = 'Allow';
   e.box.hidden = false;
   e.box.classList.toggle('risky', !!a.highRisk);
@@ -157,7 +208,7 @@ function tick() {
   const left = a.expiresAt - now();
   const mmss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const options = Array.isArray(a.options) && a.options.length > 0;
-  e.time.textContent = a.kind === 'question' ? (a.reply || options ? '' : 'Answer it on the computer')
+  e.time.textContent = a.kind === 'question' ? (a.reply || options || several(a) ? '' : 'Answer it on the computer')
     : left > 0 ? `The computer asks too in ${mmss(left)}` : 'Now asking on the computer';
   if (left <= 0 && !e.box.classList.contains('expired')) {
     e.box.classList.add('expired');
@@ -239,13 +290,14 @@ async function decide(decision, value) {
   lock(true);
   let accepted = false, gone = false;
   try {
-    const q = value === undefined ? `decision=${decision}` : `decision=answer&value=${encodeURIComponent(value)}`;
+    const q = `decision=${decision}` + (value === undefined ? '' : `&value=${encodeURIComponent(value)}`);
     await api(`/approvals/${encodeURIComponent(a.id)}?${q}`, { method: 'POST' });
     accepted = true;
     if (decision === 'allow') toast(`Allowed ${a.tool}`);
     else if (decision === 'always') toast(`Always allowed ${a.tool}`);
     else if (decision === 'deny') toast(`Denied ${a.tool}`);
     else if (decision === 'answer') toast('Answer sent');
+    else if (decision === 'answers') toast('Answers sent');
     else if (!a.reply) toast('Still waiting for you on the computer');
   } catch (e) {
     gone = e.status === 404 || e.status === 409;

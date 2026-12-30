@@ -1086,9 +1086,9 @@ public sealed class ClaudeConfig
     /// next instruction (through the Stop hook). It lets the phone tell Claude what to do, so it stays off until you
     /// turn it on, and the session waits for the card until it is answered or its time runs out.</summary>
     public bool ReplyOnStop { get; set; }
-    /// <summary>Answer a Claude Code question (AskUserQuestion) on the phone: one question with one set of choices (not
-    /// multi-select) shows its choices as buttons, and the pick goes back to Claude Code. Any other question stays a text
-    /// card, answered on the computer. Off until you turn it on.</summary>
+    /// <summary>Answer Claude Code's questions (AskUserQuestion) on the phone: up to four at once, each with one or several
+    /// choices. The picks go back to Claude Code. A question of an unknown shape stays a text card, answered on the
+    /// computer. Off until you turn it on.</summary>
     [JsonConverter(typeof(OptInBoolJsonConverter))]
     public bool AnswerQuestions { get; set; }
     /// <summary>With <see cref="AnswerQuestions"/> on, also offer a field for a typed answer. A typed answer is free text
