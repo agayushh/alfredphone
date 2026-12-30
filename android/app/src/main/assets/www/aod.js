@@ -5,7 +5,7 @@ import { createClock, longDate } from './clock.js';
 import { freshWeather } from './weather.js';
 import { openTodos, accounts, fiveHour, weekly, allSessions, clockText } from './views.js';
 import { T, running, left } from './focus.js';
-import { onBattery } from './battery.js';
+import { batteries, onBattery, paintBatteries } from './battery.js';
 
 // unplugged: the clock comes soon and very dim
 const BATTERY_IDLE_SEC = 30;
@@ -33,12 +33,13 @@ function build() {
   if (parts) return parts;
   const box = document.getElementById('aod');
   clock = createClock();
+  const battery = h('p.aod-battery');
   const date = h('p.aod-date'), info = h('p.aod-weather'), usage = h('div.aod-usage'), next = h('p.aod-todo'), alert = h('p.aod-alert');
-  const stage = h('div.aod-stage', h('div.aod-main', clock.el, date, info), h('div.aod-side', alert, usage, next));
+  const stage = h('div.aod-stage', h('div.aod-main', clock.el, date, info), h('div.aod-side', alert, battery, usage, next));
   box.replaceChildren(stage);
   // the tap that wakes must not also press what is under it
   box.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); wake(); });
-  parts = { box, stage, date, info, usage, next, alert };
+  parts = { box, stage, date, info, usage, next, alert, battery };
   return parts;
 }
 
@@ -100,6 +101,7 @@ export function update(now) {
       h('strong', five === undefined ? '—' : `${Math.round(five)}%`), h('small', '5 h'),
       h('strong', week === undefined ? '—' : `${Math.round(week)}%`), h('small', 'week'))));
   }
+  paintBatteries(p.battery, pref('aodBattery') ? batteries() : []);
   dim();
   const first = pref('aodTodo') ? openTodos()[0] : null;
   p.next.hidden = !first;

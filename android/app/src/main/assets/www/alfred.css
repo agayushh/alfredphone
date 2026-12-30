@@ -355,3 +355,11 @@ li.empty { padding: 16px 4px; }
   .player { border-left: 0; padding-left: 0; }
 }
 @media (min-height: 600px) { .home-lead { justify-content: flex-start; padding-top: 24px; } }
+.battery { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.battery .mark { width: .9em; height: .9em; fill: currentColor; }
+.aod-battery { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 18px; }
+.aod-battery > .battery > span { opacity: .75; }
+.aod-battery strong { font-size: 22px; }
+.home-batteries { display: flex; align-items: center; gap: 12px; margin-left: 8px; color: var(--muted); font-size: 14px; }
+.view-home.flip .home-batteries, .view-home.no-lead .home-batteries { display: none; }
+.aod-battery[hidden], .home-batteries[hidden] { display: none; }

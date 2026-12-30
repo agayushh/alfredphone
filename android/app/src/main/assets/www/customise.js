@@ -100,7 +100,7 @@ function render() {
       row('Size', segmented('aodSize', [['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL']])),
       row('Colour', swatches('aodColor', [['white', 'White'], ['warm', 'Warm'], ['green', 'Green'], ['blue', 'Blue'], ['red', 'Red'], ['accent', 'Accent']])),
       row('Brightness', brightness),
-      toggle('aodDate', 'Date'), toggle('aodWeather', 'Weather'), toggle('aodUsage', 'Claude usage'), toggle('aodTodo', 'Next to-do'),
+      toggle('aodDate', 'Date'), toggle('aodWeather', 'Weather'), toggle('aodUsage', 'Claude usage'), toggle('aodTodo', 'Next to-do'), toggle('aodBattery', 'Battery levels'),
       row('Start when idle', segmented('aodIdleSec', [[0, 'Never'], [60, '1 min'], [300, '5 min'], [900, '15 min']])),
       toggle('aodNight', 'Night schedule'),
       row('From / to', timePref('aodNightStart', 'Night starts'), timePref('aodNightEnd', 'Night ends'))),

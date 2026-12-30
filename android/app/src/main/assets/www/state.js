@@ -6,7 +6,7 @@ export const DEFAULTS = {
   clockFace: 'digital', hour24: 'auto', seconds: false,
   homeSections: 'clock,weather,github,accounts,attention,todos',
   aodFace: 'digital', aodSize: 'l', aodColor: 'warm', aodBrightness: 0.08,
-  aodDate: true, aodWeather: true, aodUsage: true, aodTodo: true,
+  aodDate: true, aodWeather: true, aodUsage: true, aodTodo: true, aodBattery: true,
   batteryOffMin: 0,
   aodIdleSec: 300, aodNight: false, aodNightStart: '23:00', aodNightEnd: '07:00',
   accountDefaultLabel: '', accountExtraLabel: '', assistantAccount: '',
@@ -19,6 +19,7 @@ export const S = {
   config: store.get('config', null), // GET /api/config: shortcuts, weather place, shell settings
   online: null,
   phone: null, // the phone's battery: {level, plugged, charging}
+  batteryAt: 0, // when the computer's last came with S.data
   paused: false,
   media: null,
   volume: null,

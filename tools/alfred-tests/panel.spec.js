@@ -409,6 +409,47 @@ test('nothing from the computer is read as HTML', async ({ page }) => {
 const unplugged = () => { window.__power = { level: 55, plugged: false, charging: false }; };
 const power = (page, p) => page.evaluate((v) => { window.__power = v; window.onAndroidPower(JSON.stringify(v)); }, p);
 
+test('always-on display shows both batteries, and only the ones it knows', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.home-batteries [data-battery=phone]')).toContainText('80%');
+  await expect(page.locator('.home-batteries [data-battery=laptop]')).toContainText('60%');
+  expect(await page.locator('.home-rest').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(0);
+  await shot(page, '23-home-batteries');
+  await page.getByRole('button', { name: 'Always-on display' }).click();
+  const phone = page.locator('.aod-battery [data-battery=phone]'), laptop = page.locator('.aod-battery [data-battery=laptop]');
+  await expect(phone).toContainText('Phone80%');
+  await expect(phone.locator('[data-mark=charging]')).toBeVisible();
+  await expect(laptop).toContainText('Laptop60%');
+  await expect(laptop.locator('[data-mark=plugged]')).toBeVisible();
+  await page.evaluate(() => { document.querySelector('.aod-stage').style.transform = 'none'; });
+  await shot(page, '24-aod-batteries');
+  await power(page, { level: 41, plugged: false, charging: false });
+  await expect(phone).toContainText('41%');
+  await expect(phone.locator('.mark')).toHaveCount(0);
+  // the computer goes: its reading goes with it, the phone's stays
+  mock.state.offline = true;
+  await page.evaluate(() => window.onAgentStream('close', '{}'));
+  await expect(laptop).toHaveCount(0, { timeout: 15_000 });
+  await expect(phone).toBeVisible();
+});
+
+test('a computer without a battery shows none, and the switch hides them all', async ({ page }) => {
+  mock.state.battery = null;
+  await open(page);
+  await page.getByRole('button', { name: 'Always-on display' }).click();
+  await expect(page.locator('.aod-battery [data-battery=phone]')).toBeVisible();
+  await expect(page.locator('.aod-battery [data-battery=laptop]')).toHaveCount(0);
+  await page.locator('#aod').click();
+  await page.getByRole('button', { name: 'Customise' }).click();
+  await page.locator('[data-pref=aodBattery]').click();
+  await page.locator('[data-pref=batteryOffMin][data-value="15"]').click();
+  await expect.poll(() => mock.state.prefs).toMatchObject({ aodBattery: false, batteryOffMin: 15 });
+  expect((await calls(page, 'setOnBattery')).at(-1)).toEqual(['setOnBattery', 'test-key', 15]);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Always-on display' }).click();
+  await expect(page.locator('.aod-battery')).toBeHidden();
+});
+
 test('on battery the clock comes after 30 seconds, very dim; plugged in it waits as before', async ({ page }) => {
   await page.clock.install();
   await open(page);

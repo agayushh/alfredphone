@@ -110,6 +110,8 @@ public sealed class AlfredStoreTests : IDisposable
     [InlineData("homeSections", "clock,<script>", false)]
     [InlineData("accountDefaultLabel", "Company", true)]
     [InlineData("accountDefaultLabel", "a label that is far too long", false)]
+    [InlineData("aodBattery", "false", true)]
+    [InlineData("aodBattery", "0", false)]
     [InlineData("batteryOffMin", "0", true)]
     [InlineData("batteryOffMin", "15", true)]
     [InlineData("batteryOffMin", "-1", false)]
