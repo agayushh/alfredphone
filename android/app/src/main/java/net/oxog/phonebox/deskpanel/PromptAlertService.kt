@@ -1,5 +1,6 @@
 package net.oxog.phonebox.deskpanel
 
+import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,20 +13,25 @@ import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.text.format.DateFormat
+import java.util.Date
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
 /**
  * Claude Code's prompts as notifications while the panel is not in front or the screen is off. Off until the owner turns it
  * on (Customise › Prompts). It holds one connection that the computer writes to only when the list of prompts changes, and
- * about once a minute; there is none while the panel is in front, which has its own. It holds no wake lock: an arriving
- * event wakes the phone by itself. What each notification shows and offers is decided in [PromptAlerts]. The same connection
- * brings the computer's [Notices].
+ * about once a minute; there is none while the panel is in front, which has its own. It holds no wake lock but for a moment
+ * when it has lost the computer: an arriving event wakes the phone by itself. What each notification shows and offers is
+ * decided in [PromptAlerts]. The same connection brings the computer's [Notices].
  */
 class PromptAlertService : Service() {
     private var stream: AgentStream? = null
@@ -41,6 +47,9 @@ class PromptAlertService : Service() {
     private var prompts: Map<String, PromptAlerts.Prompt> = emptyMap()
     /** The panel was in front when last looked: what happened until it left was on its screen. */
     private var panelWasInFront = false
+    private val offline = OfflineWatch()
+    /** When the computer last said anything, on the clock that runs on while the phone sleeps. */
+    @Volatile private var aliveAt = 0L
     private var network: ConnectivityManager.NetworkCallback? = null
 
     /** Another computer was chosen, paired or forgotten: the link read them when it was built. */
@@ -80,6 +89,7 @@ class PromptAlertService : Service() {
         }
         val id = intent?.data?.schemeSpecificPart
         if (id != null && (intent.action == ALLOW || intent.action == DENY)) tapped(id, intent.action == ALLOW)
+        if (intent?.action == CHECK) lookForComputer()
         apply()
         return START_STICKY
     }
@@ -92,9 +102,16 @@ class PromptAlertService : Service() {
             BridgePrefs.setNoticesAfter(this, System.currentTimeMillis())
         }
         val want = PromptAlerts.wantsConnection(BridgePrefs.promptAlertsEnabled(this), MainActivity.panelInFront)
-        if (want && stream == null && link == null) connect()
-        else if (!want) {
+        if (want && stream == null && link == null) {
+            if (!watching) offline.restart(System.currentTimeMillis())
+            watching = true
+            connect()
+            planLook()
+        } else if (!want) {
+            watching = false
             disconnect()
+            notifications.cancel(OFFLINE_TAG, NOTICE) // the panel says it itself
+            look()?.let { alarms.cancel(it) }
             show(emptyList()) // the panel shows them itself
         }
     }
@@ -112,10 +129,16 @@ class PromptAlertService : Service() {
                     fresh, "/api/alfred/alerts", readTimeoutMs = READ_TIMEOUT_MS,
                     // a laptop asleep for the night is asked every five minutes; a network that comes back starts over at once
                     retryMinMs = 2_000, retryMaxMs = RETRY_MAX_MS, quickRetries = 3, refusedRetryMs = RETRY_MAX_MS,
-                    onFailure = { failing = true }, rotateOnWifi = false,
+                    onFailure = { status ->
+                        failing = true
+                        main.post { if (mine == generation) { if (status == null) unreachable() else reached() } }
+                    },
+                    rotateOnWifi = false, onAlive = { aliveAt = SystemClock.elapsedRealtime() },
                 ) { event, data ->
                     val now = System.currentTimeMillis()
                     if (event == "open") failing = false
+                    if (event != "close") main.post { if (mine == generation) reached() }
+                    Notices.watch(event, data)?.let { on -> main.post { if (mine == generation && on != BridgePrefs.watchComputer(this)) { BridgePrefs.setWatchComputer(this, on); planLook() } } }
                     PromptAlerts.parse(event, data, now)?.let { list -> main.post { if (mine == generation) show(list) } }
                     Notices.parse(event, data, now)?.let { list -> main.post { if (mine == generation) tell(list) } }
                 }.also { it.start() }
@@ -134,6 +157,61 @@ class PromptAlertService : Service() {
 
     private fun run(work: () -> Unit) {
         try { worker.execute { try { work() } catch (_: Exception) {} } } catch (_: RejectedExecutionException) {}
+    }
+
+    // ---------------------------------------------------------------- the computer cannot be reached
+
+    /** [apply] wants the connection: [offline] goes on counting while it is only built again. Main thread only. */
+    private var watching = false
+    private val alarms get() = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    private fun reached() {
+        if (offline.heard(System.currentTimeMillis())) notifications.cancel(OFFLINE_TAG, NOTICE)
+    }
+
+    private fun unreachable() {
+        if (!BridgePrefs.watchComputer(this)) return
+        val since = offline.failed(System.currentTimeMillis(), phoneOnline()) ?: return
+        post(Notices.Notice("", OFFLINE_TAG, getString(R.string.offline_title),
+            getString(R.string.offline_text, DateFormat.getTimeFormat(this).format(Date(since))), System.currentTimeMillis()))
+    }
+
+    /** Internet of this phone's own: a VPN counts as connected without any. */
+    private fun phoneOnline(): Boolean {
+        if (Build.VERSION.SDK_INT < 23) return true
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION") // the replacement is a callback that stays registered
+        return cm.allNetworks.any { n ->
+            cm.getNetworkCapabilities(n)?.let {
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } == true
+        }
+    }
+
+    private fun look(create: Boolean = false): PendingIntent? {
+        val intent = Intent(this, PromptAlertService::class.java).setAction(CHECK)
+        val flags = (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0) or if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE
+        return if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(this, 1, intent, flags) else PendingIntent.getService(this, 1, intent, flags)
+    }
+
+    /**
+     * A computer that lost its power says no goodbye, and a sleeping phone does not count the silence: an inexact alarm looks
+     * every quarter of an hour, beside the ping that wakes the phone every minute while all is well.
+     */
+    private fun planLook() {
+        if (!watching || !BridgePrefs.watchComputer(this)) { look()?.let { alarms.cancel(it) }; return }
+        val at = SystemClock.elapsedRealtime() + OfflineWatch.CHECK_MS
+        val pending = look(create = true) ?: return
+        if (Build.VERSION.SDK_INT >= 23) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+        else alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+    }
+
+    private fun lookForComputer() {
+        planLook()
+        if (!watching || SystemClock.elapsedRealtime() - aliveAt < READ_TIMEOUT_MS) return
+        // long enough for one attempt over each way there is; it is let go by itself
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneBox:look").acquire(LOOK_MS)
+        disconnect() // [apply], which follows, tries anew
     }
 
     // ---------------------------------------------------------------- the notifications
@@ -265,6 +343,8 @@ class PromptAlertService : Service() {
     override fun onDestroy() {
         running = null
         getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(pairingChanged)
+        watching = false
+        look()?.let { alarms.cancel(it) }
         network?.let { try { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } catch (_: Exception) {} }
         disconnect()
         main.removeCallbacksAndMessages(null)
@@ -276,6 +356,9 @@ class PromptAlertService : Service() {
     companion object {
         private const val ALLOW = "net.oxog.phonebox.deskpanel.PROMPT_ALLOW"
         private const val DENY = "net.oxog.phonebox.deskpanel.PROMPT_DENY"
+        private const val CHECK = "net.oxog.phonebox.deskpanel.LOOK_FOR_COMPUTER"
+        private const val OFFLINE_TAG = "offline"
+        private const val LOOK_MS = 15_000L
         private const val PROMPT_CHANNEL = "prompts"
         private const val CONNECTION_CHANNEL = "prompts-connection"
         private const val NOTICE_CHANNEL = "notices"

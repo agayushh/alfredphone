@@ -42,6 +42,9 @@ object BridgePrefs {
     fun noticesSeen(context: Context): Set<String> = prefs(context).getStringSet("noticesSeen", null)?.toSet() ?: emptySet()
     fun setNoticesSeen(context: Context, ids: Set<String>) { prefs(context).edit().putStringSet("noticesSeen", ids).apply() }
     fun noticesAfter(context: Context): Long = prefs(context).getLong("noticesAfter", 0)
+    /** The owner wants to hear when the computer cannot be reached: a switch of the computer's, kept for when it is away. */
+    fun watchComputer(context: Context): Boolean = prefs(context).getBoolean("watchComputer", false)
+    fun setWatchComputer(context: Context, on: Boolean) { prefs(context).edit().putBoolean("watchComputer", on).apply() }
     fun setNoticesAfter(context: Context, at: Long) { prefs(context).edit().putLong("noticesAfter", at).apply() }
 
     /** The bridge's pieces (Send to Mac entry points, boot start, notification listener) are switched on: set by a sync with a switch on, cleared by the clean-up. */

@@ -18,6 +18,13 @@ class NoticesTest {
         assertEquals(0, Notices.parse("notices", """{"now":1,"items":[{"id":"","key":"k","title":"t"},{"id":"x","key":"k","title":" "}]}""", now)!!.size)
     }
 
+    @Test fun whetherToWatchTheComputerComesAlong() {
+        assertEquals(true, Notices.watch("notices", """{"now":1,"watch":true,"items":[]}"""))
+        assertEquals(false, Notices.watch("notices", """{"now":1,"watch":false,"items":[]}"""))
+        assertNull(Notices.watch("notices", data)) // an older computer
+        assertNull(Notices.watch("prompts", """{"watch":true}"""))
+    }
+
     @Test fun eachIsShownOnceAndNotWhenThePanelWasInFront() {
         val list = Notices.parse("notices", data, now)!!
         assertEquals(listOf("a", "b"), Notices.fresh(list, emptySet(), 0).map { it.id })

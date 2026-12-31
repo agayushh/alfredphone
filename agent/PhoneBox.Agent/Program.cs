@@ -493,7 +493,10 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
     var gitHubMonitor = services.GetRequiredService<GitHubMonitor>();
     var usbTrust = services.GetRequiredService<UsbTrust>();
     // on until switched off in Customise; the phone's own switch for notifications comes before it
-    services.GetRequiredService<AlfredNotices>().Wanted = pref => !(alfred.Prefs.TryGetValue(pref, out var on) && on is false);
+    var notices = services.GetRequiredService<AlfredNotices>();
+    notices.Wanted = pref => !(alfred.Prefs.TryGetValue(pref, out var on) && on is false);
+    _ = new AlfredHealth(notices, SystemMonitor.ReadPcBattery, AlfredHealth.FreeBytes)
+        .RunAsync(services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
     AlfredApi.Map(app, Port, alfred, new AlfredAssistant(alfred, alfredLog), configStore.Get, quotaMonitor.Snapshot,
         sessionMonitor.ByAccount, gitHubMonitor.Snapshot, () => usbTrust.Pending,
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
