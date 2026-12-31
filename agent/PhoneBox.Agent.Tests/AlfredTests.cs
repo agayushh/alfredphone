@@ -363,6 +363,7 @@ public sealed class AlfredAccessTests
     [InlineData("/api/alfred/session")]
     [InlineData("/api/alfred/alerts")]
     [InlineData("/api/alfred/instruction")]
+    [InlineData("/api/alfred/start")]
     [InlineData("/api/alfred/cloud")]
     public void ItsPathsArePhoneOnly(string path)
     {
@@ -377,6 +378,7 @@ public sealed class AlfredAccessTests
     [InlineData("/api/alfred/todo/x")]
     [InlineData("/api/alfredx")]
     [InlineData("/api/alfred/session/x")]
+    [InlineData("/api/alfred/start/x")]
     [InlineData("/api/settings/usb-trust")]
     [InlineData("/advanced")]
     public void NothingElseIsAdded(string path) => Assert.False(Lan.AllowedOverLan(path));

@@ -140,7 +140,13 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
     [InlineData("local", HttpStatusCode.Forbidden)]
     [InlineData("usb", HttpStatusCode.Conflict)] // let in, and told that the switch is off
     [InlineData("wifi", HttpStatusCode.Conflict)]
-    public async Task OnlyThePairedPhoneSendsAnInstruction(string via, HttpStatusCode expected)
+    public async Task OnlyThePairedPhoneSendsAnInstructionOrStartsASession(string via, HttpStatusCode expected)
+    {
+        Assert.Equal(expected, await Post(via, AlfredRemoteApi.InstructionPath + "?id=claude:0a1b2c3d&text=hi"));
+        Assert.Equal(expected, await Post(via, AlfredRemoteApi.StartPath + "?account=claude&project=0a1b2c3d&text=hi"));
+    }
+
+    private async Task<HttpStatusCode> Post(string via, string pathAndQuery)
     {
         var (url, key) = via switch
         {
@@ -148,12 +154,12 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
             "usb" => ($"https://127.0.0.1:{_usbPort}", UsbKey),
             _ => ($"https://127.0.0.1:{_wifi}", WifiKey),
         };
-        using var req = new HttpRequestMessage(HttpMethod.Post, url + AlfredRemoteApi.InstructionPath + "?id=claude:0a1b2c3d&text=hi");
+        using var req = new HttpRequestMessage(HttpMethod.Post, url + pathAndQuery);
         if (key is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         req.Headers.Add("X-PhoneBox-Panel", "1");
         req.Headers.Add("X-PhoneBox-Device", Device());
         using var res = await _http!.SendAsync(req);
-        Assert.Equal(expected, res.StatusCode);
+        return res.StatusCode;
     }
 
     private static async Task<System.Text.Json.JsonElement> NextPrompts(StreamReader reader, CancellationToken ct)

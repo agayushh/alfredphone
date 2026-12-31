@@ -61,7 +61,7 @@ ul, ol { list-style: none; }
 .btn.round { width: var(--row); padding: 0; border-radius: 999px; flex: none; }
 .btn.big { min-height: 60px; font-size: 20px; }
 .btn.round.big { width: 64px; }
-input[type=text], input[type=date], input[type=time] { min-height: var(--row); min-width: 0; padding: 0 14px; background: var(--surface); border: 0;
+input[type=text], input[type=date], input[type=time], textarea { min-height: var(--row); min-width: 0; padding: 0 14px; background: var(--surface); border: 0;
   border-radius: var(--r); box-shadow: inset 0 0 0 1.5px var(--line); user-select: text; }
 .segmented { display: inline-flex; flex-wrap: wrap; background: var(--surface-2); border-radius: var(--r); padding: 3px; gap: 2px; }
 .segmented button { min-height: 44px; min-width: 52px; padding: 0 14px; border-radius: calc(var(--r) - 3px); font-weight: 500; }
@@ -163,6 +163,16 @@ input[type=text], input[type=date], input[type=time] { min-height: var(--row); m
 .talk-standing { flex: 1 0 auto; color: var(--muted); } [data-state=delivered] .talk-standing { color: var(--good); } [data-state=expired] .talk-standing { color: var(--warn); }
 .talk-queue .btn { min-height: 44px; font-size: 14px; }
 .talk-jump { position: absolute; right: 8px; bottom: 8px; background: var(--ink); color: var(--bg); }
+
+/* ---------- a new session */
+.start-page { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
+.start-page form { display: flex; gap: 8px; align-items: stretch; } .start-page textarea { flex: 1; padding: 10px 14px; resize: none; color: inherit; font: inherit; }
+.start-page .btn.primary { max-width: 40%; white-space: normal; overflow-wrap: anywhere; }
+.start-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.start-projects button { min-height: var(--row); min-width: 0; padding: 8px 12px; text-align: left; border-radius: var(--r); box-shadow: inset 0 0 0 1.5px var(--line); }
+.start-projects button[aria-pressed=true] { box-shadow: inset 0 0 0 2.5px var(--accent); }
+.start-projects strong, .start-projects span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.start-projects span { color: var(--muted); font-size: 13px; }
 
 /* ---------- Claude accounts */
 .view-claude { display: flex; gap: 28px; overflow-x: auto; }

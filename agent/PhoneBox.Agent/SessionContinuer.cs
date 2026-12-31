@@ -7,8 +7,8 @@ namespace PhoneBox.Agent;
 /// <summary>
 /// Continues an idle Claude Code session with an instruction typed on the phone, through Claude Code's own background
 /// sessions (<c>claude --bg --resume</c>). A session still open in a terminal is left as it is: Claude Code starts a copy of it.
-/// The copy runs under the permission mode a new session in that folder has, and its prompts go through the same hooks. The
-/// text is never logged.
+/// The copy runs under the permission mode a new session in that folder has, and its prompts go through the same hooks.
+/// A new session starts the same way, without the resume. The text is never logged.
 /// </summary>
 public sealed partial class SessionContinuer
 {
@@ -31,13 +31,21 @@ public sealed partial class SessionContinuer
     public async Task<Outcome> ContinueAsync(string session, string text, string? claudeDir)
     {
         if (!Guid.TryParseExact(session, "D", out _)) return new(null, "start");
+        return await LaunchAsync(session, session, text, claudeDir, sessions => Read(sessions).FirstOrDefault(s => s.Id == session).Cwd);
+    }
+
+    /// <summary>Starts a new session in <paramref name="cwd"/>, one at a time.</summary>
+    public Task<Outcome> StartAsync(string cwd, string text, string? claudeDir) => LaunchAsync("new", null, text, claudeDir, _ => cwd);
+
+    private async Task<Outcome> LaunchAsync(string key, string? resume, string text, string? claudeDir, Func<string, string?> folder)
+    {
         if (FindCli() is not { } cli) return new(null, "cli");
-        lock (_starting) if (!_starting.Add(session)) return new(null, "busy"); // a second tap must not start a second copy
+        lock (_starting) if (!_starting.Add(key)) return new(null, "busy"); // a second tap must not start a second one
         try
         {
             var sessions = Path.Combine(claudeDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude"), "sessions");
-            if (Read(sessions).FirstOrDefault(s => s.Id == session).Cwd is not { Length: > 0 } cwd || !Directory.Exists(cwd)) return new(null, "start");
-            var (code, output) = await Run(StartInfo(cli, session, text, cwd, claudeDir), Limit);
+            if (folder(sessions) is not { Length: > 0 } cwd || !Directory.Exists(cwd)) return new(null, "start");
+            var (code, output) = await Run(StartInfo(cli, resume, text, cwd, claudeDir), Limit);
             if (code != 0) return new(null, output.Contains("not trusted", StringComparison.Ordinal) ? "trust" : "start");
             if (Started().Match(output) is not { Success: true } m) return new(null, "start");
             var until = Environment.TickCount64 + (long)Settle.TotalMilliseconds;
@@ -52,14 +60,14 @@ public sealed partial class SessionContinuer
         {
             return new(null, "start");
         }
-        finally { lock (_starting) _starting.Remove(session); }
+        finally { lock (_starting) _starting.Remove(key); }
     }
 
-    internal static ProcessStartInfo StartInfo(string cli, string session, string text, string cwd, string? claudeDir)
+    internal static ProcessStartInfo StartInfo(string cli, string? resume, string text, string cwd, string? claudeDir)
     {
         var start = new ProcessStartInfo(cli) { WorkingDirectory = cwd };
         // after "--" the text is only ever the prompt, also when it starts with a dash
-        foreach (var arg in new[] { "--bg", "--resume", session, "--", text }) start.ArgumentList.Add(arg);
+        foreach (var arg in resume is null ? new[] { "--bg", "--", text } : ["--bg", "--resume", resume, "--", text]) start.ArgumentList.Add(arg);
         AlfredAssistant.CleanEnvironment(start, claudeDir);
         return start;
     }

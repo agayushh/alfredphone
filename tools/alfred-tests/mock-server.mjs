@@ -57,6 +57,9 @@ export function freshState(now = Date.now()) {
       myPrs: [{ repo: 'acme/infra', number: 55, title: 'Pin the build image', author: 'dev', ci: 'FAILURE' }] },
     chat: [],
     cloud: [],
+    start: { projects: {
+      claude: [{ id: 'aa', name: 'storefront', where: '~/work' }, { id: 'bb', name: 'gateway', where: '~/work' }, { id: 'cc', name: 'infra', where: '~/work' }],
+      'claude@Personal': [{ id: 'dd', name: 'alfred', where: '~/Desktop' }, { id: 'ee', name: 'Home folder', where: '' }] } },
     // the session screen, by session id: what GET /api/alfred/session answers
     talks: {
       s2: { found: true, enabled: true, results: true, status: 'busy', activity: 'testing', waitingFor: null, version: 'v1', instructions: { on: true, blocked: null, items: [] }, items: [
@@ -146,6 +149,12 @@ export async function startMock(port = 0) {
         S.cloud.push({ id, label: q.label || 'Cloud session', work: null });
       } else if (q.op === 'remove') S.cloud = S.cloud.filter((c) => c.id !== q.id);
       return send({ sessions: S.cloud });
+    }
+    if (path === '/alfred/start') {
+      if (req.method !== 'POST') return send(S.start.error ? { error: S.start.error, projects: [] } : { projects: S.start.projects[q.account] || [] });
+      if (S.start.refuse) return send({ error: S.start.refuse }, 409);
+      S.talks.n1 = { found: true, status: 'busy', enabled: true, version: 'n1', instructions: { on: true, blocked: null, items: [] }, items: [{ id: 'n', kind: 'user', text: q.text }] };
+      return send({ ok: true, session: 'n1' });
     }
     if (path === '/alfred/instruction') {
       const queue = S.talks[q.id].instructions;

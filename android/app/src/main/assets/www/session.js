@@ -37,6 +37,13 @@ export function openSession(s, title) {
   loadSession();
 }
 
+/** One that was started a moment ago: the computer does not list it yet. */
+export function openStarted(s, title) {
+  openSession(s, title);
+  shown.startedAt = Date.now();
+  paint();
+}
+
 function build() {
   const list = h('ol.talk', { 'aria-label': 'Conversation' });
   const scroll = h('div.talk-scroll', { tabindex: '0', onscroll: () => {
@@ -113,10 +120,9 @@ async function instruct() {
       toast('Continued in the background.');
       if (r.session && els?.text === field) {
         const { title, sub } = shown;
-        openSession({ id: r.session }, title);
-        Object.assign(shown, { sub, startedAt: Date.now() });
+        openStarted({ id: r.session }, title);
+        shown.sub = sub;
         els.sub.textContent = sub;
-        paint();
       }
     }
   } catch (e) {

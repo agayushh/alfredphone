@@ -16,10 +16,13 @@ public static class AlfredRemoteApi
     public const string AlertsPath = AlfredApi.Path + "/alerts";
 
     public const string InstructionPath = AlfredApi.Path + "/instruction";
+    public const string StartPath = AlfredApi.Path + "/start";
 
     public static void Map(IEndpointRouteBuilder app, SessionInstructions instructions, ApprovalStore approvals, Func<AgentConfig> config,
-        Func<string, AlfredSessionSource> source, SessionContinuer? continuer = null)
+        Func<string, AlfredSessionSource> source, SessionContinuer? continuer = null,
+        Func<string?, IReadOnlyList<ClaudeProject>>? projects = null)
     {
+        projects ??= dir => ClaudeProjects.Read(dir);
         continuer ??= new SessionContinuer();
         // asked by the screen while it is open, with the version it shows: an unchanged chat is not read or sent again
         app.MapGet(SessionPath, (string? id, string? have) => Results.Json(Session(config().Claude, id ?? "", have, source, instructions, approvals)));
@@ -37,6 +40,37 @@ public static class AlfredRemoteApi
             }
             return error is null ? Results.Json(new { ok = true }) : Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
         });
+        // a new session: the phone picks from the folders Claude Code already trusts, by an id, and never sends a path. Both
+        // from the phone only, as above; the list names folders of this computer.
+        app.MapGet(StartPath, (HttpContext ctx, string? account) => !RequestGate.FromPhone(ctx) ? Results.StatusCode(StatusCodes.Status403Forbidden)
+            : Startable(config().Claude, account, out var dir) is { } error ? Results.Json(new { error, projects = Array.Empty<ClaudeProject>() })
+            : Results.Json(new { projects = projects(dir) }));
+        app.MapPost(StartPath, async (HttpContext ctx, string? account, string? project, string? text) =>
+        {
+            if (!RequestGate.FromPhone(ctx)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            IResult No(string reason) => Results.Json(new { error = reason }, statusCode: StatusCodes.Status409Conflict);
+            if (Startable(config().Claude, account, out var dir) is { } error) return No(error);
+            if (SessionInstructions.Clean(text) is not { } clean) return No("text");
+            if (projects(dir).FirstOrDefault(p => p.Id == project) is not { } chosen) return No("project");
+            var outcome = await continuer.StartAsync(chosen.Path, clean, dir);
+            return outcome.Error is { } failed ? No(failed) : Results.Json(new { ok = true, session = outcome.Session });
+        });
+    }
+
+    /// <summary>
+    /// Why no session can be started on an account, or null, and its folder when that is not ~/.claude. Without the hooks
+    /// nobody away from the computer could answer what the session asks.
+    /// </summary>
+    internal static string? Startable(ClaudeConfig c, string? account, out string? claudeDir)
+    {
+        claudeDir = null;
+        if (!c.Instructions) return "off";
+        if (account != AlfredAccounts.DefaultId)
+        {
+            if (c.ExtraCredentialDirs.FirstOrDefault(d => d is not null && d.Label.Length > 0 && "claude@" + d.Label == account) is not { } extra) return "account";
+            claudeDir = extra.FullPath();
+        }
+        return ClaudeHook.Installed(claudeDir is null ? ClaudeHook.SettingsPath : System.IO.Path.Combine(claudeDir, "settings.json")) ? null : "hook";
     }
 
     internal static object Session(ClaudeConfig c, string id, string? have, Func<string, AlfredSessionSource> source,
