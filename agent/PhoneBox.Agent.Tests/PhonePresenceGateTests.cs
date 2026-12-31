@@ -45,6 +45,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
     }
 
     private readonly PushStore _events;
+    private readonly AlfredNotices _notices = new();
     private readonly SessionInstructions _instructions = new();
     private readonly ApprovalStore _approvals;
 
@@ -79,6 +80,7 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         });
         builder.Services.AddSingleton(_approvals);
         builder.Services.AddSingleton(_events);
+        builder.Services.AddSingleton(_notices);
         var app = builder.Build();
         var usb = new UsbLink(_usbPort, "pin");
         usb.SetKey("serial1", UsbKey);
@@ -162,10 +164,12 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         return res.StatusCode;
     }
 
-    private static async Task<System.Text.Json.JsonElement> NextPrompts(StreamReader reader, CancellationToken ct)
+    private static async Task<System.Text.Json.JsonElement> NextPrompts(StreamReader reader, CancellationToken ct, string name = "prompts")
     {
+        var current = "";
         while (await reader.ReadLineAsync(ct) is { } line)
-            if (line.StartsWith("data: ", StringComparison.Ordinal)) return System.Text.Json.JsonDocument.Parse(line[6..]).RootElement.GetProperty("items").Clone();
+            if (line.StartsWith("event: ", StringComparison.Ordinal)) current = line[7..];
+            else if (current == name && line.StartsWith("data: ", StringComparison.Ordinal)) return System.Text.Json.JsonDocument.Parse(line[6..]).RootElement.GetProperty("items").Clone();
         throw new IOException("the stream ended");
     }
 
@@ -203,6 +207,26 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, await Decide(via, "n1", "deny&via=notification"));
             Assert.Equal("deny", await asked);
             Assert.Equal(0, (await NextPrompts(reader, stop.Token)).GetArrayLength());
+        }
+        finally { stop.Cancel(); Interlocked.Exchange(ref ApprovalStore.AlertsLastSeen, alerts); }
+    }
+
+    [Fact]
+    public async Task ANoticeGoesOutOnTheSameConnectionAndToAPhoneThatConnectsLater()
+    {
+        var alerts = Interlocked.Read(ref ApprovalStore.AlertsLastSeen);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var res = await OpenAlerts("wifi", stop.Token);
+            using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(stop.Token));
+            Assert.Equal(0, (await NextPrompts(reader, stop.Token, "notices")).GetArrayLength());
+            _notices.Add("noticeFinished", "s-1", "finished", "Claude finished · shop", "Done.");
+            var told = Assert.Single((await NextPrompts(reader, stop.Token, "notices")).EnumerateArray().ToList());
+            Assert.Equal("Claude finished · shop", told.GetProperty("title").GetString());
+            using var later = await OpenAlerts("usb", stop.Token);
+            using var second = new StreamReader(await later.Content.ReadAsStreamAsync(stop.Token));
+            Assert.Equal(told.GetProperty("id").GetString(), Assert.Single((await NextPrompts(second, stop.Token, "notices")).EnumerateArray().ToList()).GetProperty("id").GetString());
         }
         finally { stop.Cancel(); Interlocked.Exchange(ref ApprovalStore.AlertsLastSeen, alerts); }
     }

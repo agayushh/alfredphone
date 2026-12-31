@@ -191,6 +191,7 @@ if (OperatingSystem.IsLinux())
 builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<ApprovalStore>();
 builder.Services.AddSingleton<SessionInstructions>();
+builder.Services.AddSingleton<AlfredNotices>();
 builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
 builder.Services.AddSingleton<AppConsole>();
@@ -491,6 +492,8 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
     var quotaMonitor = services.GetRequiredService<QuotaMonitor>();
     var gitHubMonitor = services.GetRequiredService<GitHubMonitor>();
     var usbTrust = services.GetRequiredService<UsbTrust>();
+    // on until switched off in Customise; the phone's own switch for notifications comes before it
+    services.GetRequiredService<AlfredNotices>().Wanted = pref => !(alfred.Prefs.TryGetValue(pref, out var on) && on is false);
     AlfredApi.Map(app, Port, alfred, new AlfredAssistant(alfred, alfredLog), configStore.Get, quotaMonitor.Snapshot,
         sessionMonitor.ByAccount, gitHubMonitor.Snapshot, () => usbTrust.Pending,
         () => { quotaMonitor.AskedByAlfred(); gitHubMonitor.Asked(); },
@@ -1962,23 +1965,27 @@ app.MapPost(ClaudeHook.Endpoint, async (HttpRequest req, ConfigStore cfg, Approv
     return HookOutput(output, req.HttpContext, cfg);
 });
 // Claude Code Stop hook: with Reply from the phone on, waits for a typed reply, prints nothing otherwise.
-app.MapPost(ClaudeHook.StopEndpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions, SessionInstructions instructions) =>
+app.MapPost(ClaudeHook.StopEndpoint, async (HttpRequest req, ConfigStore cfg, ApprovalStore approvals, SessionMonitor sessions, SessionInstructions instructions, AlfredNotices notices) =>
 {
     JsonElement input;
     try { using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted); input = doc.RootElement.Clone(); }
     catch (JsonException) { return Results.Text(""); }
-    var output = await ClaudeHook.HandleStopAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted, RemoteMachine(req.HttpContext), instructions);
+    var machine = RemoteMachine(req.HttpContext);
+    var output = await ClaudeHook.HandleStopAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted, machine, instructions);
+    if (output is null && machine is null) notices.Finished(input, cfg.Get().Claude, sessions);
     var answer = HookOutput(output, req.HttpContext, cfg);
     return output is not null && input.TryGetProperty("session_id", out var id) ? new SessionInstructions.Answer(answer, instructions, id.GetString()!) : answer;
 });
 // Claude Code went on without the phone (answered in its own window): withdraw that card. A remote machine withdraws
 // only its own cards.
-app.MapPost(ClaudeHook.ContinuedEndpoint, async (HttpRequest req, ApprovalStore approvals) =>
+app.MapPost(ClaudeHook.ContinuedEndpoint, async (HttpRequest req, ApprovalStore approvals, SessionMonitor sessions, AlfredNotices notices) =>
 {
     try
     {
         using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: req.HttpContext.RequestAborted);
-        ClaudeHook.Continued(doc.RootElement, approvals, RemoteMachine(req.HttpContext));
+        var machine = RemoteMachine(req.HttpContext);
+        ClaudeHook.Continued(doc.RootElement, approvals, machine);
+        if (machine is null) notices.Heard(doc.RootElement, sessions);
     }
     catch (JsonException) { }
     return Results.Text("");

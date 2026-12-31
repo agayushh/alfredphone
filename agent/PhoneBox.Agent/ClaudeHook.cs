@@ -813,6 +813,8 @@ public static partial class ClaudeHook
             if (endpoint == Endpoint)
             {
                 foreach (var ev in ContinuedEvents) ConfigureContinued(hooks, ev, install, port, win);
+                // a turn an API error ended (AlfredNotices). An install without it still counts as complete: only that notice is missing
+                ConfigureContinued(hooks, "StopFailure", install, port, win);
                 ConfigureStop(hooks, install, port, timeoutSec, win);
             }
             if (hooks.Count > 0)

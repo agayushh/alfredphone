@@ -382,12 +382,17 @@ test('prompts in the background are the app’s own switch, off until it is turn
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   expect((await calls(page, 'setPromptAlerts'))).toEqual([['setPromptAlerts', 'test-key', true]]);
-  await toggle.scrollIntoViewIfNeeded();
+  const finished = page.locator('[data-pref=noticeFinished]');
+  await expect(finished).toHaveAttribute('aria-checked', 'true');
+  await finished.scrollIntoViewIfNeeded();
   await checkLayout(page, '#customise');
   await shot(page, '27-customise-prompts');
   await page.evaluate(() => { window.__prompts.allowed = false; window.onPromptAlerts(); });
   await expect(page.locator('#customise .warn')).toContainText('Notifications are off for Alfred');
   expect(mock.state.writes.filter((w) => w.includes('prefs'))).toEqual([]); // not a preference of the computer's
+  await finished.click();
+  await expect(finished).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => mock.state.prefs.noticeFinished).toBe(false);
 });
 
 const unplugged = () => { window.__power = { level: 55, plugged: false, charging: false }; };

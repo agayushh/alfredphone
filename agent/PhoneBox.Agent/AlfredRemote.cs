@@ -149,10 +149,10 @@ public static class AlfredRemoteApi
 
     /// <summary>
     /// <c>GET /api/alfred/alerts</c>: the waiting prompts for the app's notifications while its panel is not in front. One
-    /// connection that says nothing until the list changes. Only with the phone's key, asked again while it is open.
+    /// connection that says nothing until the list, or that of the <see cref="AlfredNotices"/>, changes. Only with the phone's key, asked again while it is open.
     /// </summary>
     internal static void MapAlerts(IEndpointRouteBuilder app, RequestGate gate, CancellationToken stopping) =>
-        app.MapGet(AlertsPath, async (HttpContext ctx, ApprovalStore approvals, PushStore events) =>
+        app.MapGet(AlertsPath, async (HttpContext ctx, ApprovalStore approvals, PushStore events, AlfredNotices notices) =>
         {
             var (port, https, method, path, origin, key, device) = (ctx.Connection.LocalPort, ctx.Request.IsHttps, ctx.Request.Method,
                 ctx.Request.Path, ctx.Request.Headers.Origin.ToString(), ctx.Request.Headers.Authorization.ToString(),
@@ -171,7 +171,7 @@ public static class AlfredRemoteApi
             StateSignal.Changed += OnPoke;
             try
             {
-                string? sent = null;
+                string? sent = null, told = null;
                 var beat = 0L;
                 while (!ct.IsCancellationRequested && Allowed())
                 {
@@ -183,7 +183,13 @@ public static class AlfredRemoteApi
                         await ctx.Response.WriteAsync($"event: prompts\ndata: {{\"now\":{approvals.AgentNow()},\"items\":{items}}}\n\n", ct);
                         (sent, beat) = (items, now + AlertsBeatMs);
                     }
-                    else if (now >= beat)
+                    var news = JsonSerializer.Serialize(notices.Snapshot(), JsonSerializerOptions.Web);
+                    if (news != told)
+                    {
+                        await ctx.Response.WriteAsync($"event: notices\ndata: {{\"now\":{approvals.AgentNow()},\"items\":{news}}}\n\n", ct);
+                        (told, beat) = (news, now + AlertsBeatMs);
+                    }
+                    if (now >= beat)
                     {
                         await ctx.Response.WriteAsync(BridgeApi.PingFrame, ct);
                         beat = now + AlertsBeatMs;

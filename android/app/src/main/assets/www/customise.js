@@ -85,7 +85,9 @@ function promptAlerts() {
     } }, h('span', 'Notify me when Alfred is not open'), h('span.knob', { 'aria-hidden': 'true' })),
     now.on && !now.allowed ? h('p.hint.warn', 'Notifications are off for Alfred. Allow them in Android’s settings for this app.') : null,
     h('p.hint', 'Claude Code’s prompts come as notifications while another app or a dark screen is in front. Ordinary ones can be allowed or denied there; '
-      + 'a high-risk one opens Alfred. Allow needs an unlocked phone. Android shows a small permanent notification for the connection.'))];
+      + 'a high-risk one opens Alfred. Allow needs an unlocked phone. Android shows a small permanent notification for the connection.'),
+    now.on ? toggle('noticeFinished', 'Tell me when Claude finishes') : null,
+    now.on ? h('p.hint', 'When a turn of a minute or more ends, or an error stops one. Claude’s last words come along only if the computer shows conversations on the phone.') : null)];
 }
 window.onPromptAlerts = () => render();
 
