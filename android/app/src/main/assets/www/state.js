@@ -11,6 +11,7 @@ export const DEFAULTS = {
   aodIdleSec: 300, aodNight: false, aodNightStart: '23:00', aodNightEnd: '07:00',
   accountDefaultLabel: '', accountExtraLabel: '', assistantAccount: '',
   focusMinutes: 25, breakMinutes: 5,
+  noticeFinished: true,
 };
 
 export const S = {

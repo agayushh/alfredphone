@@ -38,6 +38,12 @@ object BridgePrefs {
         prefs(context).edit().putBoolean("promptAlerts", on).apply()
     }
 
+    /** The computer's notices ([Notices]) shown already, by id, and the time before which none is shown. */
+    fun noticesSeen(context: Context): Set<String> = prefs(context).getStringSet("noticesSeen", null)?.toSet() ?: emptySet()
+    fun setNoticesSeen(context: Context, ids: Set<String>) { prefs(context).edit().putStringSet("noticesSeen", ids).apply() }
+    fun noticesAfter(context: Context): Long = prefs(context).getLong("noticesAfter", 0)
+    fun setNoticesAfter(context: Context, at: Long) { prefs(context).edit().putLong("noticesAfter", at).apply() }
+
     /** The bridge's pieces (Send to Mac entry points, boot start, notification listener) are switched on: set by a sync with a switch on, cleared by the clean-up. */
     fun live(context: Context): Boolean = prefs(context).getBoolean("live", false)
 

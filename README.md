@@ -68,6 +68,9 @@ are on the computer, at `/advanced` under Claude Code, and all of them are off u
 - **Prompts while Alfred is not open:** Customise › Prompts on the phone (off by default) shows them as Android notifications,
   over one idle connection. An ordinary request can be allowed or denied there, a high-risk one opens Alfred. Allow needs an
   unlocked phone. The panel keeps its own connection while it is in front.
+- **Claude finished:** the same connection tells you once when a turn of a minute or more ends, or an API error stops one. Not
+  while helpers Claude started still work, nor for a session on another machine. Its switch is under Customise › Prompts. For the
+  errors, press *Install hook* once more if you installed the hooks before this.
 - **High risk** marks every request but known read-only tools and single, plain commands that only read or print
   (`echo hello`, `git status`). Anything with chaining, redirection, substitution, an unknown program or a write stays high risk.
 - **Cloud sessions** (claude.ai/code, `claude --cloud`, scheduled tasks): Claude Code

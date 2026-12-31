@@ -24,7 +24,8 @@ import java.util.concurrent.RejectedExecutionException
  * Claude Code's prompts as notifications while the panel is not in front or the screen is off. Off until the owner turns it
  * on (Customise › Prompts). It holds one connection that the computer writes to only when the list of prompts changes, and
  * about once a minute; there is none while the panel is in front, which has its own. It holds no wake lock: an arriving
- * event wakes the phone by itself. What each notification shows and offers is decided in [PromptAlerts].
+ * event wakes the phone by itself. What each notification shows and offers is decided in [PromptAlerts]. The same connection
+ * brings the computer's [Notices].
  */
 class PromptAlertService : Service() {
     private var stream: AgentStream? = null
@@ -38,6 +39,8 @@ class PromptAlertService : Service() {
     @Volatile private var failing = false
     /** The prompts as last told. Main thread only. */
     private var prompts: Map<String, PromptAlerts.Prompt> = emptyMap()
+    /** The panel was in front when last looked: what happened until it left was on its screen. */
+    private var panelWasInFront = false
     private var network: ConnectivityManager.NetworkCallback? = null
 
     /** Another computer was chosen, paired or forgotten: the link read them when it was built. */
@@ -83,6 +86,11 @@ class PromptAlertService : Service() {
 
     /** Connects or disconnects to match the switch and the panel. Main thread only. */
     private fun apply() {
+        if (MainActivity.panelInFront) panelWasInFront = true
+        else if (panelWasInFront) {
+            panelWasInFront = false
+            BridgePrefs.setNoticesAfter(this, System.currentTimeMillis())
+        }
         val want = PromptAlerts.wantsConnection(BridgePrefs.promptAlertsEnabled(this), MainActivity.panelInFront)
         if (want && stream == null && link == null) connect()
         else if (!want) {
@@ -106,10 +114,10 @@ class PromptAlertService : Service() {
                     retryMinMs = 2_000, retryMaxMs = RETRY_MAX_MS, quickRetries = 3, refusedRetryMs = RETRY_MAX_MS,
                     onFailure = { failing = true }, rotateOnWifi = false,
                 ) { event, data ->
+                    val now = System.currentTimeMillis()
                     if (event == "open") failing = false
-                    else PromptAlerts.parse(event, data, System.currentTimeMillis())?.let { list ->
-                        main.post { if (mine == generation) show(list) }
-                    }
+                    PromptAlerts.parse(event, data, now)?.let { list -> main.post { if (mine == generation) show(list) } }
+                    Notices.parse(event, data, now)?.let { list -> main.post { if (mine == generation) tell(list) } }
                 }.also { it.start() }
             }
         }
@@ -157,6 +165,27 @@ class PromptAlertService : Service() {
         if (PromptAlerts.offersAllow(p)) n.addAction(action(p, true))
         if (Build.VERSION.SDK_INT >= 26) n.setTimeoutAfter((p.expiresAt - System.currentTimeMillis()).coerceAtLeast(1))
         notifications.notify(p.id, PROMPT, n.setPublicVersion(hidden.build()).build())
+    }
+
+    /** Shows each notice once. It stays when the connection ends: it is news, not a request that could be over. */
+    private fun tell(list: List<Notices.Notice>) {
+        val seen = BridgePrefs.noticesSeen(this)
+        Notices.fresh(list, seen, BridgePrefs.noticesAfter(this)).forEach { post(it) }
+        val ids = list.map { it.id }.toSet()
+        if (ids != seen) BridgePrefs.setNoticesSeen(this, ids)
+    }
+
+    private fun post(n: Notices.Notice) {
+        val name = getString(R.string.notices_channel)
+        val hidden = builder(NOTICE_CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT)
+            .setContentTitle(getString(R.string.notices_public)).setContentIntent(openPanel())
+        val shown = builder(NOTICE_CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT)
+            .setContentTitle(n.title).setContentText(n.text).setStyle(Notification.BigTextStyle().bigText(n.text))
+            .setContentIntent(openPanel()).setAutoCancel(true)
+            .setWhen(n.at).setShowWhen(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(hidden.build())
+            .setCategory(Notification.CATEGORY_STATUS)
+        notifications.notify(n.key, NOTICE, shown.build())
     }
 
     private fun builder(channel: String, name: String, importance: Int): Notification.Builder {
@@ -249,8 +278,10 @@ class PromptAlertService : Service() {
         private const val DENY = "net.oxog.phonebox.deskpanel.PROMPT_DENY"
         private const val PROMPT_CHANNEL = "prompts"
         private const val CONNECTION_CHANNEL = "prompts-connection"
+        private const val NOTICE_CHANNEL = "notices"
         private const val CONNECTION = 8
         private const val PROMPT = 9
+        private const val NOTICE = 10
         /** The computer writes at least once a minute (AlfredRemoteApi.AlertsBeatMs). */
         private const val READ_TIMEOUT_MS = 150_000
         private const val RETRY_MAX_MS = 300_000L
