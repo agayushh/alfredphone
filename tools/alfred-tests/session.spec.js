@@ -134,7 +134,6 @@ test('a session that cannot be reached says so, and nothing is lost', async ({ p
   await expect(field).toBeDisabled();
   await expect(page.locator('.talk-standing')).toContainText('Only queued: the turn was stopped');
   await expect(page.locator('.talk-now')).toBeHidden();
-  await shot(page, '29-session-idle');
   talk.instructions = { on: true, blocked: 'hook', items: [] };
   await expect(page.locator('.talk-hint')).toContainText('hook isn’t installed', { timeout: 6000 });
   await expect(field).toBeHidden();
@@ -143,4 +142,20 @@ test('a session that cannot be reached says so, and nothing is lost', async ({ p
   await expect(field).toBeHidden();
   mock.state.talks.s2 = { found: false, instructions: { on: true, items: [{ id: 'q', text: 'too late', at: Date.now(), state: 'queued', doneAt: null }] } };
   await expect(page.locator('.talk-standing')).toHaveText('Not delivered: the session ended', { timeout: 6000 });
+});
+
+test('an idle session is continued, and its copy opens', async ({ page }) => {
+  await openSession(page);
+  Object.assign(mock.state.talks.s2, { status: 'idle', instructions: { on: true, blocked: 'idle', continues: true, items: [] } });
+  const go = page.getByRole('button', { name: 'Continue' });
+  await expect(go).toBeEnabled({ timeout: 6000 });
+  await expect(page.locator('.talk-hint')).toContainText('continues it in the background');
+  await checkLayout(page, '#session');
+  await shot(page, '29-session-idle');
+  await page.getByLabel('Next instruction').fill('Now write the tests');
+  await go.click();
+  await expect(page.locator('#toast')).toContainText('Continued in the background');
+  await expect(page.locator('.talk')).toContainText('Now write the tests');
+  await expect(page.getByRole('button', { name: 'Queue' })).toBeVisible();
+  await expect(page.getByLabel('Next instruction')).toHaveValue('');
 });

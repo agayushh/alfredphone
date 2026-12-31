@@ -150,6 +150,10 @@ export async function startMock(port = 0) {
     if (path === '/alfred/instruction') {
       const queue = S.talks[q.id].instructions;
       if (q.cancel) { queue.items = queue.items.filter((i) => i.id !== q.cancel); return send({ ok: true }); }
+      if (queue.continues) {
+        S.talks.s9 = { ...S.talks[q.id], status: 'busy', version: 'c1', instructions: { on: true, blocked: null, items: [] }, items: [{ id: 'c', kind: 'user', text: q.text }] };
+        return send({ ok: true, continued: true, session: 's9' });
+      }
       if (queue.blocked) return send({ error: queue.blocked }, 409);
       queue.items.push({ id: 'i' + queue.items.length, text: q.text, at: Date.now(), state: 'queued', doneAt: null });
       return send({ ok: true });

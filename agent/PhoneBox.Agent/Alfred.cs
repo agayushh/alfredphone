@@ -640,12 +640,18 @@ public sealed class AlfredAssistant(AlfredStore store, ILogger? log = null)
             "-p", "--model", Model, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
             "--output-format", "json", "--system-prompt", SystemPrompt, "--json-schema", Schema,
         }) start.ArgumentList.Add(arg);
+        CleanEnvironment(start, configDir);
+        return start;
+    }
+
+    /// <summary>The account's own sign-in, and nothing of a Claude Code session this agent may have been started from.</summary>
+    internal static void CleanEnvironment(ProcessStartInfo start, string? configDir)
+    {
         foreach (var key in start.Environment.Keys.ToList())
             if (key == "CLAUDECODE" || key.StartsWith("CLAUDE_CODE_", StringComparison.Ordinal)
                 || key is "ANTHROPIC_API_KEY" or "ANTHROPIC_AUTH_TOKEN" or "CLAUDE_CONFIG_DIR")
                 start.Environment.Remove(key);
         if (configDir is not null) start.Environment["CLAUDE_CONFIG_DIR"] = configDir;
-        return start;
     }
 
     /// <summary>
