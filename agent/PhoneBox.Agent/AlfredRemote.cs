@@ -18,16 +18,23 @@ public static class AlfredRemoteApi
     public const string InstructionPath = AlfredApi.Path + "/instruction";
 
     public static void Map(IEndpointRouteBuilder app, SessionInstructions instructions, ApprovalStore approvals, Func<AgentConfig> config,
-        Func<string, AlfredSessionSource> source)
+        Func<string, AlfredSessionSource> source, SessionContinuer? continuer = null)
     {
+        continuer ??= new SessionContinuer();
         // asked by the screen while it is open, with the version it shows: an unchanged chat is not read or sent again
         app.MapGet(SessionPath, (string? id, string? have) => Results.Json(Session(config().Claude, id ?? "", have, source, instructions, approvals)));
         // from the paired phone only, never the local port: any program on this computer can reach that one, and this tells
         // Claude Code what to do. The phone's transport forwards no body, so the text travels in the query, which is not logged.
-        app.MapPost(InstructionPath, (HttpContext ctx, string? id, string? text, string? cancel) =>
+        app.MapPost(InstructionPath, async (HttpContext ctx, string? id, string? text, string? cancel) =>
         {
             if (!RequestGate.FromPhone(ctx)) return Results.StatusCode(StatusCodes.Status403Forbidden);
             var error = Instruct(config().Claude, id ?? "", text, cancel, source, instructions, approvals);
+            if (error == "idle" && cancel is null && Continuable(id ?? "", source) is { } found && SessionInstructions.Clean(text) is { } clean)
+            {
+                var outcome = await continuer.ContinueAsync(Bare(id!), clean, found.ClaudeDir);
+                return outcome.Error is null ? Results.Json(new { ok = true, continued = true, session = outcome.Session })
+                    : Results.Json(new { error = outcome.Error }, statusCode: StatusCodes.Status409Conflict);
+            }
             return error is null ? Results.Json(new { ok = true }) : Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
         });
     }
@@ -41,6 +48,7 @@ public static class AlfredRemoteApi
         var queue = instructions?.Of(Bare(id)) ?? [];
         if (found.Session is not { } s) return new { found = false, instructions = new { on = c.Instructions, items = queue } };
         var live = s.Status != "idle";
+        var blocked = c.Instructions ? Blocked(s, found, approvals) : null;
         var file = c.ShareConversation ? ClaudeTranscript.FindFile(Bare(id), found.Home, found.ClaudeDir) : null;
         // the version first: a line written meanwhile then shows up as a change at the next request, never as nothing
         var version = ClaudeTranscript.TimelineVersion(file, c.ShareResults, live);
@@ -53,7 +61,7 @@ public static class AlfredRemoteApi
             results = c.ShareConversation && c.ShareResults,
             version, unchanged,
             items = unchanged || file is null ? null : ClaudeTranscript.ReadTimeline(file, c.ShareResults, live),
-            instructions = new { on = c.Instructions, blocked = c.Instructions ? Blocked(s, found, approvals) : null, items = queue },
+            instructions = new { on = c.Instructions, blocked, continues = blocked == "idle" && Continuable(id, source) is not null, items = queue },
         };
     }
 
@@ -61,6 +69,10 @@ public static class AlfredRemoteApi
 
     private static AlfredSessionSource Find(string id, Func<string, AlfredSessionSource> source) =>
         Bare(id).Length > 0 && source(id) is { Session.Tool: "claude" } found ? found : new(null, null, null);
+
+    /// <summary>A session <see cref="SessionContinuer"/> can continue: one of this computer itself, not of a WSL distro.</summary>
+    private static AlfredSessionSource? Continuable(string id, Func<string, AlfredSessionSource> source) =>
+        Find(id, source) is { Session: not null, Home: null } found ? found : null;
 
     /// <summary>The reply card of a session whose turn has just ended: it waits in the Stop hook, so it can still be told more.</summary>
     private static Approval? ReplyCard(ApprovalStore? approvals, string session) => approvals?.Snapshot()

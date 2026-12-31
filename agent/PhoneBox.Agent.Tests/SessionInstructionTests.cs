@@ -209,6 +209,9 @@ public sealed class SessionInstructionTests : IDisposable
         Assert.Equal(JsonValueKind.Null, busy.GetProperty("blocked").ValueKind);
         Assert.Equal("next thing", busy.GetProperty("items")[0].GetProperty("text").GetString());
         Assert.Equal("idle", Told(On, "idle").GetProperty("blocked").GetString());
+        Assert.True(Told(On, "idle").GetProperty("continues").GetBoolean());
+        Assert.False(busy.GetProperty("continues").GetBoolean());
+        Assert.False(Told(new ClaudeConfig(), "idle").GetProperty("continues").GetBoolean());
         Assert.False(Told(new ClaudeConfig(), "busy").GetProperty("on").GetBoolean());
         Assert.Equal(0, Told(On, "busy").GetProperty("items").GetArrayLength()); // turning it off dropped the queue
     }

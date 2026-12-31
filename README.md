@@ -56,12 +56,13 @@ are on the computer, at `/advanced` under Claude Code, and all of them are off u
 | --- | --- | --- |
 | Show the conversation on the phone | `shareConversation` | messages and steps in the session screen |
 | Also show commands and what they printed | `shareResults` | each command line and the last 2,000 characters of its output |
-| Send instructions from the phone | `instructions` | a text field in the session screen; the text goes in when the current turn ends |
+| Send instructions from the phone | `instructions` | a text field in the session screen; the text goes in when the current turn ends, or continues an idle session in the background |
 | Answer Claude Code's questions on the phone | `answerQuestions` | up to four questions at once, with one or several choices |
 | Also type your own answer | `typedAnswers` | a text field under each question |
 
 - An instruction is only *queued* until the session's `Stop` hook takes it, and the screen says which. An idle session has no
-  turn that could end, so it cannot be reached this way: continue it in the terminal. The hooks must be installed.
+  turn that could end, so Alfred continues it with Claude Code's own background sessions (`claude --bg --resume`). If it is
+  still open in a terminal, a copy goes on and the terminal stays as it is; `claude agents` lists it. The hooks must be installed.
 - **Prompts while Alfred is not open:** Customise › Prompts on the phone (off by default) shows them as Android notifications,
   over one idle connection. An ordinary request can be allowed or denied there, a high-risk one opens Alfred. Allow needs an
   unlocked phone. The panel keeps its own connection while it is in front.

@@ -48,10 +48,10 @@ function build() {
   const text = h('input', { type: 'text', maxlength: '2000', autocomplete: 'off', enterkeyhint: 'send', placeholder: 'Next instruction', 'aria-label': 'Next instruction' });
   const send = h('button.btn.primary', { type: 'submit' }, 'Queue');
   const form = h('form.talk-form', { onsubmit: (e) => { e.preventDefault(); instruct(); } }, text, send);
-  els = { list, scroll, now, jump, state: h('span.talk-state'), text, send, form, queue: h('ul.talk-queue', { 'aria-label': 'Your instructions' }), hint: h('p.talk-hint') };
+  els = { sub: h('p', shown.sub), list, scroll, now, jump, state: h('span.talk-state'), text, send, form, queue: h('ul.talk-queue', { 'aria-label': 'Your instructions' }), hint: h('p.talk-hint') };
   box().replaceChildren(h('div.talk-page', { role: 'dialog', 'aria-modal': 'true', 'aria-label': shown.title },
     h('header', h('button.btn.round', { onclick: () => { haptic(); closeSession(); }, 'aria-label': 'Back' }, icon('back')),
-      h('div.talk-title', h('h2', shown.title), h('p', shown.sub)), els.state),
+      h('div.talk-title', h('h2', shown.title), els.sub), els.state),
     h('div.talk-main', scroll, jump), now, els.queue, form, els.hint));
 }
 
@@ -87,6 +87,10 @@ const REFUSED = {
   idle: 'Not sent: the session is idle now.',
   ended: 'Not sent: the session has ended.',
   full: 'Not sent: five instructions are waiting already.',
+  trust: 'Not sent: Claude Code does not trust this folder yet. Open it once on the computer.',
+  cli: 'Not sent: the Claude CLI was not found on the computer.',
+  busy: 'It is being continued already.',
+  start: 'Claude Code could not continue this session.',
 };
 
 let sending = false;
@@ -100,12 +104,28 @@ async function instruct() {
   sending = true;
   haptic();
   try {
-    await api('/alfred/instruction?' + q, { method: 'POST' });
+    // an idle session is started again on the computer, which takes a few seconds
+    const continues = !!chat?.instructions?.continues;
+    if (continues) els.send.textContent = 'Starting…';
+    const r = await api('/alfred/instruction?' + q, { method: 'POST', timeout: 35_000 });
     if (field.value.trim() === text) field.value = '';
+    if (r?.continued) {
+      toast('Continued in the background.');
+      if (r.session && els?.text === field) {
+        const { title, sub } = shown;
+        openSession({ id: r.session }, title);
+        Object.assign(shown, { sub, startedAt: Date.now() });
+        els.sub.textContent = sub;
+        paint();
+      }
+    }
   } catch (e) {
     // what was typed stays in the field
     toast(REFUSED[e.body?.error] || (e.status === 409 ? 'It could not be sent.' : 'Not sent: the computer is not reachable.'), { bad: true });
-  } finally { sending = false; }
+  } finally {
+    sending = false;
+    if (els) paintInstructions();
+  }
   loadSession();
 }
 
@@ -128,7 +148,7 @@ function standing(item, blocked) {
 }
 
 function paintInstructions() {
-  const { on = false, blocked = null, items = [] } = chat?.instructions || {};
+  const { on = false, blocked = null, continues = false, items = [] } = chat?.instructions || {};
   const signature = JSON.stringify([items, blocked, chat?.found]);
   if (els.queue.dataset.of !== signature) {
     els.queue.dataset.of = signature;
@@ -138,10 +158,12 @@ function paintInstructions() {
   }
   els.queue.hidden = !items.length;
   els.form.hidden = !chat?.found || !on || blocked === 'hook';
-  els.text.disabled = els.send.disabled = !!blocked;
+  els.text.disabled = els.send.disabled = !!blocked && !continues;
+  if (!sending) els.send.textContent = continues ? 'Continue' : 'Queue';
   els.hint.textContent = !chat?.found ? ''
     : !on ? 'To send instructions from here, turn on “Send instructions from the phone” in Advanced settings on the computer.'
     : blocked === 'hook' ? 'Nothing can be sent: the Claude Code hook isn’t installed for this account. Install it in Advanced settings on the computer.'
+    : continues ? 'This session is idle. Your instruction continues it in the background; if it is open in a terminal, a copy goes on.'
     : blocked === 'idle' ? 'This session is idle. Alfred can only pass something on when a turn ends, so continue it in the terminal.' : '';
   els.hint.hidden = !els.hint.textContent;
 }
@@ -174,7 +196,8 @@ function line(item) {
 function note() {
   if (error && !chat) return 'The computer is not reachable.';
   if (!chat) return 'Loading…';
-  if (!chat.found) return 'This session has ended.';
+  // the computer sees a session it has just started a moment later
+  if (!chat.found) return Date.now() - (shown.startedAt || 0) < 15_000 ? 'Starting…' : 'This session has ended.';
   if (!chat.enabled) return 'Reading conversations is off. On the computer, turn on “Show the conversation on the phone” in Advanced settings, under Claude Code.';
   return chat.items?.length ? null : 'Nothing to show yet.';
 }
