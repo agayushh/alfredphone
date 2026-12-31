@@ -384,7 +384,9 @@ test('prompts in the background are the app’s own switch, off until it is turn
   expect((await calls(page, 'setPromptAlerts'))).toEqual([['setPromptAlerts', 'test-key', true]]);
   const finished = page.locator('[data-pref=noticeFinished]');
   await expect(finished).toHaveAttribute('aria-checked', 'true');
-  await finished.scrollIntoViewIfNeeded();
+  const health = page.locator('[data-pref=noticeHealth]');
+  await expect(health).toHaveAttribute('aria-checked', 'true');
+  await health.scrollIntoViewIfNeeded();
   await checkLayout(page, '#customise');
   await shot(page, '27-customise-prompts');
   await page.evaluate(() => { window.__prompts.allowed = false; window.onPromptAlerts(); });

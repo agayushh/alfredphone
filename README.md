@@ -71,6 +71,9 @@ are on the computer, at `/advanced` under Claude Code, and all of them are off u
 - **Claude finished:** the same connection tells you once when a turn of a minute or more ends, or an API error stops one. Not
   while helpers Claude started still work, nor for a session on another machine. Its switch is under Customise › Prompts. For the
   errors, press *Install hook* once more if you installed the hooks before this.
+- **The computer needs you:** also there, once each: less than 5 GB free on the disk (again below 2 GB), the charger without power
+  for a minute or two, the battery at 20% and 10%, and power coming back. When the computer has not answered for ten minutes while the
+  phone has internet, the app says so by itself; a sleeping phone looks every quarter of an hour, so that can take half an hour.
 - **High risk** marks every request but known read-only tools and single, plain commands that only read or print
   (`echo hello`, `git status`). Anything with chaining, redirection, substitution, an unknown program or a write stays high risk.
 - **Cloud sessions** (claude.ai/code, `claude --cloud`, scheduled tasks): Claude Code

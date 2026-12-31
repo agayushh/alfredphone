@@ -87,7 +87,9 @@ function promptAlerts() {
     h('p.hint', 'Claude Code’s prompts come as notifications while another app or a dark screen is in front. Ordinary ones can be allowed or denied there; '
       + 'a high-risk one opens Alfred. Allow needs an unlocked phone. Android shows a small permanent notification for the connection.'),
     now.on ? toggle('noticeFinished', 'Tell me when Claude finishes') : null,
-    now.on ? h('p.hint', 'When a turn of a minute or more ends, or an error stops one. Claude’s last words come along only if the computer shows conversations on the phone.') : null)];
+    now.on ? h('p.hint', 'When a turn of a minute or more ends, or an error stops one. Claude’s last words come along only if the computer shows conversations on the phone.') : null,
+    now.on ? toggle('noticeHealth', 'Tell me when the computer needs me') : null,
+    now.on ? h('p.hint', 'Its disk is almost full, its charger loses power, its battery runs low, or it can’t be reached for ten minutes or more.') : null)];
 }
 window.onPromptAlerts = () => render();
 

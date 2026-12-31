@@ -25,6 +25,10 @@ object Notices {
         } catch (_: Exception) { null }
     }
 
+    /** Whether this phone is to say it when the computer cannot be reached; null when the event does not tell. */
+    fun watch(event: String, data: String): Boolean? = if (event != "notices") null
+        else try { JSONObject(data).let { if (it.has("watch")) it.getBoolean("watch") else null } } catch (_: Exception) { null }
+
     /** Those to show now: not shown before ([seen]), and not from a time the panel was in front ([after]). */
     fun fresh(list: List<Notice>, seen: Set<String>, after: Long): List<Notice> = list.filter { it.id !in seen && it.at > after }
 }

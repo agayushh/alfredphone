@@ -5,7 +5,7 @@ namespace PhoneBox.Agent;
 
 /// <param name="Id">New for every notice, so the phone shows each one once.</param>
 /// <param name="Key">What it is about: a newer notice with the same key takes its place.</param>
-/// <param name="Kind">finished | failed</param>
+/// <param name="Kind">finished | failed | health</param>
 public sealed record AlfredNotice(string Id, string Key, string Kind, string Title, string Text, long At);
 
 /// <summary>

@@ -305,6 +305,7 @@ public static class AlfredPrefs
         ["focusMinutes"] = Number(1, 180),
         ["breakMinutes"] = Number(1, 60),
         ["noticeFinished"] = Bool,
+        [AlfredHealth.Pref] = Bool,
     };
 
     /// <summary>What the assistant may change: the look, not the accounts or which account it runs on.</summary>

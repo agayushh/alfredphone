@@ -31,6 +31,8 @@ class AgentStream(
      *  agent then replays what came in between). Null for the panel's stream: no ids are kept and no header is sent. One
      *  [EventIds] can outlive the stream, so a replacement stream in the same process resumes where this one ended. */
     private val eventIds: EventIds? = null,
+    /** Called for every line that arrives, pings too, on the stream's thread: the computer is there. */
+    private val onAlive: (() -> Unit)? = null,
     private val deliver: (event: String, data: String) -> Unit,
 ) {
 
@@ -142,6 +144,7 @@ class AgentStream(
                     while (alive()) {
                         val line = r.readLine() ?: break
                         if (!alive()) break
+                        onAlive?.invoke()
                         when {
                             line.isEmpty() -> {
                                 if (data.isNotEmpty() || id != null) endFrame(gen, computer, event, data.takeIf { it.isNotEmpty() }?.toString(), id)

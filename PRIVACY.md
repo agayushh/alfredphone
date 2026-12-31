@@ -365,7 +365,8 @@ Last updated: 2026-12-29 (PhoneBox 0.13.8).
   notification access can read these notifications like any other.
   On the same connection, "Tell me when Claude finishes" sends the project's name when a longer turn ends or fails and, only with
   "Show the conversation on the phone" on, the first 300 characters of Claude's last reply. The agent keeps up to 20 such notices
-  in memory for 12 hours and writes none to disk or to its log; the phone keeps only the ids of those it showed.
+  in memory for 12 hours and writes none to disk or to its log; the phone keeps only the ids of those it showed. "Tell me when the
+  computer needs me" sends the free disk space or the battery level when one runs low or the charger loses power.
 - **Reply from the phone** (off by default): *Install hook* adds a `Stop` hook to Claude Code that sends the agent, on
   `127.0.0.1` only, the end of each turn: the session id and folder, and Claude's last reply when Claude Code includes
   it. The hook is there whether the option is on or off; with it off the agent drops what the hook sent at once, and

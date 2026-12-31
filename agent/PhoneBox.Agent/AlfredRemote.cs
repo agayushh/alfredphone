@@ -183,10 +183,11 @@ public static class AlfredRemoteApi
                         await ctx.Response.WriteAsync($"event: prompts\ndata: {{\"now\":{approvals.AgentNow()},\"items\":{items}}}\n\n", ct);
                         (sent, beat) = (items, now + AlertsBeatMs);
                     }
-                    var news = JsonSerializer.Serialize(notices.Snapshot(), JsonSerializerOptions.Web);
+                    // "watch": the app says it when this computer cannot be reached, and has to know beforehand
+                    var news = $"\"watch\":{(notices.Wanted(AlfredHealth.Pref) ? "true" : "false")},\"items\":{JsonSerializer.Serialize(notices.Snapshot(), JsonSerializerOptions.Web)}";
                     if (news != told)
                     {
-                        await ctx.Response.WriteAsync($"event: notices\ndata: {{\"now\":{approvals.AgentNow()},\"items\":{news}}}\n\n", ct);
+                        await ctx.Response.WriteAsync($"event: notices\ndata: {{\"now\":{approvals.AgentNow()},{news}}}\n\n", ct);
                         (told, beat) = (news, now + AlertsBeatMs);
                     }
                     if (now >= beat)

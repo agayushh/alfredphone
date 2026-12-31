@@ -211,6 +211,13 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
         finally { stop.Cancel(); Interlocked.Exchange(ref ApprovalStore.AlertsLastSeen, alerts); }
     }
 
+    private static async Task<bool> NextWatch(StreamReader reader, CancellationToken ct)
+    {
+        while (await reader.ReadLineAsync(ct) is { } line)
+            if (line.StartsWith("data: ", StringComparison.Ordinal) && System.Text.Json.JsonDocument.Parse(line[6..]).RootElement.TryGetProperty("watch", out var w)) return w.GetBoolean();
+        throw new IOException("the stream ended");
+    }
+
     [Fact]
     public async Task ANoticeGoesOutOnTheSameConnectionAndToAPhoneThatConnectsLater()
     {
@@ -224,6 +231,9 @@ public sealed class PhonePresenceGateTests : IAsyncLifetime
             _notices.Add("noticeFinished", "s-1", "finished", "Claude finished · shop", "Done.");
             var told = Assert.Single((await NextPrompts(reader, stop.Token, "notices")).EnumerateArray().ToList());
             Assert.Equal("Claude finished · shop", told.GetProperty("title").GetString());
+            // the switch for the computer's own state goes along: the app needs it when this computer is away
+            _notices.Wanted = _ => false;
+            Assert.False(await NextWatch(reader, stop.Token));
             using var later = await OpenAlerts("usb", stop.Token);
             using var second = new StreamReader(await later.Content.ReadAsStreamAsync(stop.Token));
             Assert.Equal(told.GetProperty("id").GetString(), Assert.Single((await NextPrompts(second, stop.Token, "notices")).EnumerateArray().ToList()).GetProperty("id").GetString());
