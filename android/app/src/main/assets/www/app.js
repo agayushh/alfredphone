@@ -5,7 +5,7 @@ import { loadData, loadConfig, loadMedia, runShortcut, setOnline, applyShell } f
 import { createViews, allSessions, openTodos, clockText, sessionName } from './views.js';
 import { loadApprovals, setApprovalWake, approvalOpen } from './approvals.js';
 import { openAssistant, closeAssistant, assistantOpen, setActionRunner, dictate, stopSpeech } from './assistant.js';
-import { openSession, closeSession, sessionOpen, loadSession } from './session.js';
+import { openSession, openStarted, closeSession, sessionOpen, loadSession } from './session.js';
 import { openCustomise, closeCustomise, customiseOpen } from './customise.js';
 import * as aod from './aod.js';
 import { loadWeather } from './weather.js';
@@ -36,6 +36,8 @@ const actions = {
   sleep: () => { haptic(); aod.enter('manual'); },
   customise: () => { haptic(); openCustomise(); },
   openSheet,
+  closeSheet,
+  openStarted,
   openSession: (s) => { haptic(); openSession(s, sessionName(s)); },
   dictate: (input) => dictate(input, null),
 };

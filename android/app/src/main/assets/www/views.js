@@ -8,6 +8,7 @@ import { freshWeather } from './weather.js';
 import { T, left, running, start, pause, reset, minutesFor } from './focus.js';
 import { batteries, paintBatteries } from './battery.js';
 import { cloudColumn } from './cloud.js';
+import { newSession } from './start.js';
 
 /** The agent's quota error for a person: a network failure is one short sentence, not the exception's text. */
 const quotaNote = (e) => !e ? '' : /timeout|canceled|cancelled|could not connect|name or service|network|connection/i.test(e)
@@ -194,7 +195,8 @@ function claudeView(actions) {
           const main = [fiveHour(a), weekly(a)].filter(Boolean);
           const more = a.limits.filter((l) => !main.includes(l));
           return h('section.account', { 'aria-label': a.label },
-            h('header', h('h2', a.label), h('span.plan', planName(a.plan))),
+            h('header', h('h2', a.label), h('span.plan', planName(a.plan)),
+              h('button.btn.quiet', { onclick: () => newSession(a, actions), 'aria-label': `New session on ${a.label}` }, 'New')),
             main.length ? h('div.limits', main.map((l) => h('div.limit',
               h('span.limit-name', limitName(l)),
               h('span.limit-value', { 'data-level': level(l.percent) }, String(Math.round(l.percent)), h('small', '%')),

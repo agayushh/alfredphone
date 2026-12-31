@@ -43,6 +43,19 @@ public sealed class SessionContinuerTests : IDisposable
         Assert.DoesNotContain("CLAUDECODE", start.Environment.Keys);
     }
 
+    [Fact]
+    public async Task ANewSessionRunsInTheChosenFolderAndResumesNothing()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_dir, "shop")).FullName;
+        Assert.Equal(new("claude:" + Copy, null), await Make().StartAsync(folder, "--help me", _dir));
+        var start = Assert.Single(_started);
+        Assert.Equal(["--bg", "--", "--help me"], start.ArgumentList);
+        Assert.Equal(folder, start.WorkingDirectory);
+        Assert.Equal(_dir, start.Environment["CLAUDE_CONFIG_DIR"]);
+        Assert.Equal("start", (await Make().StartAsync(Path.Combine(_dir, "gone"), "x", _dir)).Error);
+        Assert.Equal("trust", (await Make(1, "Workspace not trusted.").StartAsync(folder, "x", _dir)).Error);
+    }
+
     [Theory]
     [InlineData("--dangerously-skip-permissions")]
     [InlineData("-p; rm -rf ~ $(id)")]
